@@ -256,6 +256,10 @@ type (
 		out string
 		err error
 	}
+	askHelpMsg struct {
+		out string
+		err error
+	}
 	versionMsg struct {
 		out string
 		err error
@@ -358,11 +362,16 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 		if m.err == nil {
 			c := engine.CapsFor(m.out)
 			c.FleetHelpKnown, c.FleetTestJSON, c.FleetLogs, c.FleetRestart = s.Caps.FleetHelpKnown, s.Caps.FleetTestJSON, s.Caps.FleetLogs, s.Caps.FleetRestart
+			c.AskHelpKnown, c.AskServer = s.Caps.AskHelpKnown, s.Caps.AskServer
 			s.Caps = c
 		}
 	case fleetHelpMsg:
 		if m.err == nil {
 			s.Caps = s.Caps.WithFleetHelp(m.out)
+		}
+	case askHelpMsg:
+		if m.err == nil {
+			s.Caps = s.Caps.WithAskHelp(m.out)
 		}
 	case hooksMsg:
 		if m.err == nil {
@@ -550,6 +559,20 @@ func (e *Env) loadFleetHelp() tea.Cmd {
 	_, cmd := e.Tasks.Run("checking muster version", "", false, func(ctx context.Context) tea.Msg {
 		out, err := proc.Output(eng.Command(ctx, "fleet", "--help"))
 		return fleetHelpMsg{string(out), err}
+	})
+	return cmd
+}
+
+// loadAskHelp reads `muster ask --help` to see whether the CLI can ask
+// about a fleet server (--server). Local and quick.
+func (e *Env) loadAskHelp() tea.Cmd {
+	eng := e.Engine
+	if eng == nil {
+		return nil
+	}
+	_, cmd := e.Tasks.Run("checking muster version", "", false, func(ctx context.Context) tea.Msg {
+		out, err := proc.Output(eng.Command(ctx, "ask", "--help"))
+		return askHelpMsg{string(out), err}
 	})
 	return cmd
 }

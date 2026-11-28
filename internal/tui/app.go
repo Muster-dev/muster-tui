@@ -94,7 +94,7 @@ func (m Model) Init() tea.Cmd {
 		// the dashboard fills in first.
 		cmds = append(cmds, m.env.loadStatus(), m.env.loadHistory())
 	}
-	cmds = append(cmds, m.env.loadDocker(), m.env.loadFleet(), m.env.loadFleetHelp(), tickRefresh(), tickFleet())
+	cmds = append(cmds, m.env.loadDocker(), m.env.loadFleet(), m.env.loadFleetHelp(), m.env.loadAskHelp(), tickRefresh(), tickFleet())
 	if !m.env.State.Caps.Known {
 		cmds = append(cmds, m.env.loadVersion())
 	}
@@ -222,6 +222,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case navMsg:
 		return m.open(msg.screen)
+	case askServerMsg:
+		// A session about this server is still running: go back to it.
+		if a, ok := m.screens["ask:server:"+msg.server].(*askScreen); ok && a.live() {
+			return m.open(a)
+		}
+		return m.open(newAskServer(m.env, msg.server, ""))
 	case backMsg:
 		return m.back()
 	case runLineMsg:

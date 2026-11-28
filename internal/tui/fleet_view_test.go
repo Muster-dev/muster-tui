@@ -46,6 +46,30 @@ func fleetHelp(newCLI bool) fleetHelpMsg {
 	return fleetHelpMsg{out: oldFleetHelp}
 }
 
+// askHelp: `muster ask --help` from a CLI with (or without) --server.
+func askHelp(newCLI bool) askHelpMsg {
+	if newCLI {
+		return askHelpMsg{out: newAskHelp}
+	}
+	return askHelpMsg{out: oldAskHelp}
+}
+
+const newAskHelp = `Usage: muster ask [flags] [question]
+       muster ask --server <name> [flags] [question]
+
+Flags:
+  --server <name>   Ask about a fleet server (muster fleet list)
+  --yes, -y         Consent to sending redacted project data (non-interactive)
+  --json            NDJSON events on stdout
+`
+
+const oldAskHelp = `Usage: muster ask [flags] [question]
+
+Flags:
+  --yes, -y         Consent to sending redacted project data (non-interactive)
+  --json            NDJSON events on stdout
+`
+
 func TestFleetTestUsesJSONWhenSupported(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "argv")
 	f := startFlow(t, fleetDeps(t, true, "FAKE_LOG="+log), 80, 24)

@@ -234,6 +234,13 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 		if env.serverStatus(mc).Pairing {
 			add(paletteItem{group: "Server actions", label: "Pair " + n, desc: "store a token from the server", line: "pair " + n})
 		}
+		if ask := askServerAct(env, mc, n); ask.why == "" || env.State.Caps.AskServer {
+			desc := ask.what
+			if ask.why != "" {
+				desc = ask.why
+			}
+			add(paletteItem{group: "Server actions", label: "Ask about " + n, desc: desc, cmd: askServerCmd(env, ask, n)})
+		}
 	}
 	if proj {
 		for _, k := range st.ServiceKeys() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Muster-dev/muster-tui/internal/engine"
 	"github.com/Muster-dev/muster-tui/internal/fleet"
 	"github.com/Muster-dev/muster-tui/internal/theme"
 	tea "github.com/charmbracelet/bubbletea"
@@ -107,14 +108,44 @@ func (s *serverScreen) actions() []serverAct {
 	if canShell(mc) {
 		acts = append(acts, serverAct{id: "shell", label: "Open shell", key: "o", what: "ssh " + mc.Target()})
 	}
-	ask := serverAct{id: "ask", label: "Ask assistant", key: "a", what: "Muster Assistant, about this server"}
+	return append(acts, askServerAct(s.env, mc, s.name))
+}
+
+// askServerAct is "Ask assistant" for a server: `muster ask --server
+// <name>` when the CLI has it (muster-mode servers, cloud or SSH). Older
+// CLIs fall back to asking from this project folder.
+func askServerAct(env *Env, mc fleet.Machine, name string) serverAct {
+	a := serverAct{id: "ask", label: "Ask assistant", key: "a", what: "muster ask --server " + name}
+	caps := env.State.Caps
 	switch {
-	case !s.env.HasProject():
-		ask.why = "needs a project folder (muster.json)"
-	case !s.env.State.Cloud.HasToken:
-		ask.why = "needs Fleet Cloud — sign in with cloud login"
+	case !caps.AskServer && env.HasProject():
+		a.what = "Muster Assistant, about this server"
+		if !env.State.Cloud.HasToken {
+			a.why = "needs Fleet Cloud — sign in with cloud login"
+		}
+	case !caps.AskServer:
+		a.why = "needs muster " + engine.AskServerVersion + " — run muster update"
+	case mc.Mode != "muster":
+		a.why = "needs muster on the server (push-mode servers can't be asked)"
+	case !env.State.Cloud.HasToken:
+		a.why = "needs Fleet Cloud — sign in with cloud login"
+	default:
+		if ok, why := env.assistantReady(); !ok {
+			a.why = why
+		}
 	}
-	return append(acts, ask)
+	return a
+}
+
+// askServerCmd runs the "Ask assistant" action for a server.
+func askServerCmd(env *Env, a serverAct, name string) tea.Cmd {
+	if a.why != "" {
+		return toast(lvlInfo, a.label+": "+a.why)
+	}
+	if !env.State.Caps.AskServer {
+		return func() tea.Msg { return prefillMsg{text: "ask about server " + name + ": "} }
+	}
+	return func() tea.Msg { return askServerMsg{server: name} }
 }
 
 // remoteServices lists the services the server reported.
@@ -171,7 +202,7 @@ func (s *serverScreen) run(a serverAct) tea.Cmd {
 	}
 	switch a.id {
 	case "ask":
-		return func() tea.Msg { return prefillMsg{text: "ask about server " + s.name + ": "} }
+		return askServerCmd(s.env, a, s.name)
 	case "logs", "restart":
 		mc, _ := s.machine()
 		svcs := s.remoteServices(s.env.serverStatus(mc))
