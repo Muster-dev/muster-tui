@@ -1,0 +1,24 @@
+ muster  ›  Servers › byricky › Assistant     acme-store  ⎇ main  ● Fleet Cloud
+
+
+
+                              ◆ Ask about byricky
+             Answers come from its status, logs and deploy history.
+                  Secrets are removed before anything is sent.
+
+                        › Is everything healthy?
+                        › Why did the last deploy fail?
+                        › Show recent errors
+
+
+
+
+
+
+
+ │
+ │  › ▏Ask about byricky…
+ │
+ │  Assistant                                                         byricky
+ │
+                       enter ask · ↑↓ suggestions · esc back    ctrl+k commands

@@ -1,0 +1,24 @@
+ muster  ›  Servers › byricky › Assistant     acme-store  ⎇ main  ● Fleet Cloud
+
+    • api: healthy (HTTP check passing)
+    • redis: healthy
+    • web: failing its health check since the deploy at 09:02
+
+    A restart of web should make it resolve the new api address:
+
+      muster restart web
+
+    If it keeps failing after the restart, check UPSTREAM_API_URL in web's
+    environment.
+
+    ✓ Restarted web · approved ▸
+
+    Restarted web — its health check passes again. Ask me to watch the logs if
+    the 502s come back.
+
+ │
+ │  › ▏Ask a follow-up, or press enter to finish
+ │
+ │  Assistant · waiting for you         pro plan · 37 sessions left · byricky
+ │
+        enter send / finish · ctrl+t thoughts · ctrl+o tool output · esc finish

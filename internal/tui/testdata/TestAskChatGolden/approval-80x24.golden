@@ -1,0 +1,24 @@
+ muster  ›  Servers › byricky › Assistant     acme-store  ⎇ main  ● Fleet Cloud
+
+
+      muster restart web
+
+    If it keeps failing after the restart, check UPSTREAM_API_URL in web's
+    environment.
+
+    │
+    │  ! Run this on byricky?
+    │  Restart web on byricky
+    │
+    │  $ muster restart web
+    │  on server byricky
+    │
+    │  [y Approve]   n Decline
+    │
+
+ │
+ │  › Answer the request above — y approve · n decline
+ │
+ │  Assistant                           pro plan · 37 sessions left · byricky
+ │
+                         y approve · n decline · pgup scroll    ctrl+k commands

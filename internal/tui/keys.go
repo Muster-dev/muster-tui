@@ -104,6 +104,12 @@ func (m *Model) toScreen(k tea.KeyMsg) tea.Cmd {
 	return cmd
 }
 
+// Wheeler screens scroll on the mouse wheel themselves (delta -1 up, +1
+// down), even while they capture keys for a text box.
+type Wheeler interface {
+	Wheel(delta int) (Screen, tea.Cmd)
+}
+
 // doubleClick is how close two clicks on the same thing must be.
 const doubleClick = 400 * time.Millisecond
 
@@ -123,6 +129,11 @@ func (m *Model) handleMouse(ms tea.MouseMsg) tea.Cmd {
 				m.overlay = w.Wheel(delta)
 			}
 			return nil
+		}
+		if w, ok := m.activeScreen().(Wheeler); ok {
+			s, cmd := w.Wheel(delta)
+			m.screens[m.active] = s
+			return cmd
 		}
 		if c, ok := m.activeScreen().(Capturer); ok && c.Capturing() {
 			return nil

@@ -1,0 +1,8 @@
+{"type": "tool_running", "tool_use_id": "tu_3", "name": "muster_restart", "kind": "action", "summary": "Restarting web\u2026"}
+{"type": "tool_result", "tool_use_id": "tu_3", "name": "muster_restart", "is_error": false, "content": "web restarted (1/1 healthy)"}
+{"type": "text", "delta": "Restarted **web**"}
+{"type": "text", "delta": " \u2014 its health check"}
+{"type": "text", "delta": " passes again. "}
+{"type": "text", "delta": "Ask me to watch the logs if the 502s come back."}
+{"type": "turn_end", "stop_reason": "end_turn"}
+{"type": "awaiting_input"}

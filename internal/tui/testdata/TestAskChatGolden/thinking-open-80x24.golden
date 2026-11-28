@@ -1,0 +1,24 @@
+ muster  ›  Servers › byricky › Assistant     acme-store  ⎇ main  ● Fleet Cloud
+
+      after the last deploy
+    ✓ Checked byricky status ▸
+    ◇ Reading recent web logs
+    ✓ Read web logs · 40 lines ▸
+
+    What's wrong
+
+    web is unhealthy: every few seconds GET /api/orders returns 502 because web
+    can't reach api:8080. The api container itself is healthy, so this looks
+    like a stale upstream address cached by web after the last deploy rotated
+    the api container.
+
+    • api: healthy (HTTP check passing)
+    • redis: healthy
+    • web: failing its heal
+
+ │
+ │  › ▏Type a follow-up — it's sent when this answer finishes
+ │
+ │  ⠹ Writing · esc to stop             pro plan · 37 sessions left · byricky
+ │
+                  esc stop · ctrl+t thoughts · ctrl+o tool output · pgup scroll

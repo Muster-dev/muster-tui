@@ -93,7 +93,7 @@ func (m Model) headerView() string {
 	if sr, ok := m.activeScreen().(Statuser); ok && m.overlay == nil {
 		status = sr.Status()
 	}
-	if status == "" {
+	if q, ok := m.activeScreen().(quietHeader); status == "" && !(ok && q.QuietHeader()) {
 		status = m.summaryText()
 	}
 	if status != "" {
@@ -364,6 +364,10 @@ func (m Model) hintRow(keys []KeyHelp) string {
 // Statuser screens show a short status on the right of the header line
 // ("✓ done", "● following"), so they never repeat their title in the body.
 type Statuser interface{ Status() string }
+
+// quietHeader screens keep the header to the breadcrumb (no health
+// summary on the right); the assistant chat shows its status by the composer.
+type quietHeader interface{ QuietHeader() bool }
 
 // Footerer screens list their footer hints (at most ~5, most useful first).
 type Footerer interface{ Footer() []KeyHelp }

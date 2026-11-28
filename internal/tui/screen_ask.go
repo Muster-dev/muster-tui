@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Muster-dev/muster-tui/internal/engine"
-	"github.com/Muster-dev/muster-tui/internal/theme"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -68,17 +68,43 @@ type askPhase int
 
 const (
 	askConsent  askPhase = iota // asking to send redacted data
-	askInput                    // typing the first question
+	askInput                    // typing the first question (empty state)
 	askRunning                  // streaming
 	askApproval                 // an action waits for y/N
 	askWaiting                  // answer finished: follow-up or finish
-	askDone
+	askDone                     // the session ended; typing starts a new one
 	askFailed
 )
 
-type askEntry struct {
-	kind string // you, text, tool, result, approval, answer, note, error
-	text string
+// askItem is one block of the transcript.
+type askItem struct {
+	kind   string // you, text, think, tool, notice, error, divider
+	text   string
+	queued bool     // you: typed while the answer streamed, sent on awaiting_input
+	tool   *askTool // tool
+}
+
+type toolState int
+
+const (
+	toolQueued   toolState = iota // requested, not started
+	toolRunning                   // running (spinner)
+	toolWaiting                   // waits for approval (drawn as a card)
+	toolOK                        // finished
+	toolFailed                    // finished with an error
+	toolDeclined                  // the user (or read-only mode) said no
+)
+
+type askTool struct {
+	id, name string
+	kind     string // read, action
+	summary  string // the server's one-line summary
+	input    json.RawMessage
+	diff     string
+	state    toolState
+	output   string
+	approved bool
+	expanded bool
 }
 
 type (
@@ -88,8 +114,13 @@ type (
 	askSendErrMsg struct{ err error }
 )
 
-// askScreen drives `muster ask --json`: streamed answer text, read tools as
-// dim progress lines, and actions that wait for y/N before they run.
+// askSuggestions are offered (and clickable) on the empty state.
+var askSuggestions = []string{"Is everything healthy?", "Why did the last deploy fail?", "Show recent errors"}
+
+// askScreen is the Muster Assistant chat. It drives `muster ask --json`
+// (or `--server <name>`): answer text streams in as markdown, thinking notes
+// collapse into one dim line, tools are one row each (click to see their
+// redacted output), and actions wait on an inline Approve / Decline card.
 type askScreen struct {
 	env      *Env
 	question string
@@ -102,16 +133,23 @@ type askScreen struct {
 	phase    askPhase
 	sess     *engine.AskSession
 	taskID   int
-	entries  []askEntry
+	items    []askItem
+	lastEv   string // type of the last event, for merging deltas
 	plan     string
 	left     string
-	pending  *engine.AskEvent
-	input    lineInput
+	pending  *askTool // the action waiting for approval
+	queue    []string // follow-ups typed while streaming
+	input    chatInput
 	errCode  string
 	errMsg   string
 	upgrade  string
-	scroll   int
 	lastErrs []string // stderr, for unexpected exits
+
+	showThoughts bool
+	sugg         int // highlighted suggestion on the empty state (-1 none)
+	choice       int // approval card: 0 approve, 1 decline
+	scroll       int // lines scrolled up from the bottom (0 = follow)
+	lastLen      int // transcript height at the last frame, to hold position
 }
 
 func newAsk(env *Env, question string) *askScreen {
@@ -124,15 +162,10 @@ func newAskServer(env *Env, server, question string) *askScreen {
 }
 
 func newAskFor(env *Env, server, question string) *askScreen {
-	ti := newLineInput()
-	ti.Prompt = "› "
-	ti.Placeholder = "What do you need help with?"
-	s := &askScreen{env: env, question: strings.TrimSpace(question), input: ti, server: server}
+	s := &askScreen{env: env, question: strings.TrimSpace(question), server: server, sugg: -1, choice: 1}
 	switch {
 	case server != "":
 		s.consent = hasServerConsent(server)
-		ti.Placeholder = "What do you want to know about " + server + "?"
-		s.input = ti
 	case env.State.Project != nil:
 		s.consent = hasAssistantConsent(env.State.Project.Dir)
 	}
@@ -141,11 +174,22 @@ func newAskFor(env *Env, server, question string) *askScreen {
 		s.phase = askConsent
 	case s.question == "":
 		s.phase = askInput
-		s.input.Focus()
 	default:
 		s.phase = askRunning
 	}
 	return s
+}
+
+// subject is what the assistant is about: the server, the project, or
+// "your project".
+func (s *askScreen) subject() string {
+	if s.server != "" {
+		return s.server
+	}
+	if p := s.env.State.Project; p != nil {
+		return p.Name()
+	}
+	return "your project"
 }
 
 // newAskForFailure explains a failed deploy (the CLI's "Explain with AI"):
@@ -169,9 +213,14 @@ func (s *askScreen) Title() string {
 	}
 	return "Assistant"
 }
-func (s *askScreen) Capturing() bool {
-	return s.phase == askInput || s.phase == askWaiting || s.phase == askApproval || s.phase == askConsent
-}
+
+// Capturing: the composer (or the approval card) takes every key.
+func (s *askScreen) Capturing() bool { return s.phase != askFailed }
+
+// QuietHeader: the header shows only the breadcrumb; plan and sessions
+// left sit under the composer.
+func (s *askScreen) QuietHeader() bool { return true }
+
 func (s *askScreen) Persistent() bool { return s.live() }
 func (s *askScreen) Close() {
 	if s.sess != nil {
@@ -196,7 +245,9 @@ func (s *askScreen) start() tea.Cmd {
 		return nil
 	}
 	s.phase = askRunning
-	s.entries = append(s.entries, askEntry{"you", s.question})
+	s.sess = nil
+	s.lastEv = ""
+	s.addUser(s.question)
 	opt := engine.AskOptions{Question: s.question, Consent: s.consent, ReadOnly: s.readOnly, Env: s.failEnv, Server: s.server}
 	id, cmd := s.env.Tasks.Stream("asking the assistant", s.Key(), true, func(ctx context.Context) (<-chan tea.Msg, error) {
 		sess, err := eng.Ask(ctx, opt)
@@ -216,6 +267,11 @@ func (s *askScreen) start() tea.Cmd {
 	})
 	s.taskID = id
 	return cmd
+}
+
+func (s *askScreen) addUser(q string) {
+	s.items = append(s.items, askItem{kind: "you", text: q})
+	s.scroll = 0
 }
 
 func (s *askScreen) fail(code, msg, upgrade string) {
@@ -241,56 +297,151 @@ func (s *askScreen) send(f func(*engine.AskSession) error) tea.Cmd {
 	}
 }
 
+// addText appends a streamed answer delta to the answer being written
+// (deltas are fragments: never trimmed, never a block of their own).
 func (s *askScreen) addText(delta string) {
-	if n := len(s.entries); n > 0 && s.entries[n-1].kind == "text" {
-		s.entries[n-1].text += delta
+	if n := len(s.items); n > 0 && s.items[n-1].kind == "text" {
+		s.items[n-1].text += delta
 		return
 	}
-	s.entries = append(s.entries, askEntry{"text", delta})
+	if strings.TrimSpace(delta) == "" {
+		return
+	}
+	s.items = append(s.items, askItem{kind: "text", text: strings.TrimLeft(delta, "\n")})
+}
+
+// addThought merges thinking_summary deltas into one note. Backends stream
+// them either as token fragments (" based", " on", "'ll") or as one
+// condensed note per summary part; a delta continues the current note
+// unless another event came in between or it reads like a fresh note.
+func (s *askScreen) addThought(delta string) {
+	n := len(s.items)
+	if n > 0 && s.items[n-1].kind == "think" && s.lastEv == "thinking_summary" && !newThought(s.items[n-1].text, delta) {
+		s.items[n-1].text += delta
+		return
+	}
+	if strings.TrimSpace(delta) == "" {
+		return
+	}
+	s.items = append(s.items, askItem{kind: "think", text: strings.TrimLeft(delta, " \t\n")})
+}
+
+// newThought: a delta with no leading space that starts a capitalised
+// phrase ("Reading web logs"), or a **heading** after a finished sentence,
+// is a new note; a token ("I", "'ll", " on") is not.
+func newThought(cur, delta string) bool {
+	if delta == "" || strings.TrimSpace(cur) == "" || unicode.IsSpace(rune(delta[0])) {
+		return false
+	}
+	end := strings.TrimRight(cur, " ")
+	finished := strings.ContainsAny(end[len(end)-1:], ".!?:\n…")
+	body := strings.TrimLeft(delta, "*#_ ")
+	if body == "" { // a bare "**" token
+		return finished
+	}
+	r, _ := utf8.DecodeRuneInString(body)
+	return unicode.IsUpper(r) && strings.ContainsAny(strings.TrimSpace(body), " \t")
+}
+
+// tool finds the row for a tool_use_id, adding one if it's new.
+func (s *askScreen) tool(ev engine.AskEvent) *askTool {
+	if ev.ToolUseID != "" {
+		for i := len(s.items) - 1; i >= 0; i-- {
+			if t := s.items[i].tool; t != nil && t.id == ev.ToolUseID {
+				return t
+			}
+		}
+	}
+	t := &askTool{id: ev.ToolUseID, name: ev.Name}
+	s.items = append(s.items, askItem{kind: "tool", tool: t})
+	return t
+}
+
+func (t *askTool) fill(ev engine.AskEvent) {
+	if ev.Name != "" {
+		t.name = ev.Name
+	}
+	if ev.Kind != "" {
+		t.kind = ev.Kind
+	}
+	if ev.Summary != "" {
+		t.summary = strings.TrimRight(strings.TrimSpace(ev.Summary), "…")
+	}
+	if len(ev.Input) > 0 && string(ev.Input) != "null" {
+		t.input = ev.Input
+	}
+	if ev.Diff != "" {
+		t.diff = ev.Diff
+	}
 }
 
 func (s *askScreen) onEvent(ev engine.AskEvent) tea.Cmd {
+	defer func() {
+		switch ev.Type {
+		case "stderr", "output", "":
+		default:
+			s.lastEv = ev.Type
+		}
+	}()
 	switch ev.Type {
 	case "session":
 		s.plan, s.left = ev.Plan, ev.RemainingSessions()
 	case "text":
 		s.addText(ev.Delta)
-		s.scroll = 0
 	case "thinking_summary":
-		if t := strings.TrimSpace(ev.Delta); t != "" {
-			s.entries = append(s.entries, askEntry{"note", t})
-		}
+		s.addThought(ev.Delta)
+	case "tool_request":
+		t := s.tool(ev)
+		t.fill(ev)
 	case "tool_running":
-		txt := firstNonEmpty(ev.Summary, "Running "+ev.Name+"…")
-		if n := len(s.entries); n > 0 && s.entries[n-1].kind == "answer" && strings.HasSuffix(s.entries[n-1].text, ": "+txt) {
-			break // the approved action is already on screen
-		}
-		s.entries = append(s.entries, askEntry{"tool", txt})
+		t := s.tool(ev)
+		t.fill(ev)
+		t.state = toolRunning
 	case "tool_result":
-		line := strings.TrimSpace(firstLineOf(ev.Content))
-		if ev.IsError {
-			s.entries = append(s.entries, askEntry{"error", ev.Name + ": " + line})
-		} else if ev.Name != "" {
-			s.entries = append(s.entries, askEntry{"result", ev.Name})
+		t := s.tool(ev)
+		t.fill(ev)
+		t.output = ev.Content
+		switch {
+		case ev.IsError && (strings.Contains(ev.Content, "declined") || strings.Contains(ev.Content, "read-only")):
+			t.state = toolDeclined
+		case ev.IsError:
+			t.state = toolFailed
+		default:
+			t.state = toolOK
+		}
+		if s.pending == t {
+			s.pending = nil
 		}
 	case "approval_needed":
-		e := ev
-		s.pending = &e
-		s.phase = askApproval
-		s.scroll = 0
+		t := s.tool(ev)
+		t.fill(ev)
+		t.kind, t.state = "action", toolWaiting
+		s.pending, s.phase, s.choice, s.scroll = t, askApproval, 0, 0
+		what := firstNonEmpty(t.summary, t.name)
 		if s.server != "" {
-			return toastIfAway(s.env, s.Key(), "The assistant wants to run on "+s.server+": "+ev.Summary+" — open the server's Assistant to answer")
+			return toastIfAway(s.env, s.Key(), "The assistant wants to run on "+s.server+": "+what+" — open the server's Assistant to answer")
 		}
-		return toastIfAway(s.env, s.Key(), "The assistant wants to run: "+ev.Summary+" — type ask to answer")
+		return toastIfAway(s.env, s.Key(), "The assistant wants to run: "+what+" — type ask to answer")
 	case "awaiting_input":
+		if len(s.queue) > 0 {
+			q := s.queue[0]
+			s.queue = s.queue[1:]
+			for i := range s.items {
+				if s.items[i].kind == "you" && s.items[i].queued {
+					s.items[i].queued = false
+					break
+				}
+			}
+			s.phase = askRunning
+			return s.send(func(a *engine.AskSession) error { return a.Message(q) })
+		}
 		s.phase = askWaiting
-		s.input.SetValue("")
-		s.input.Placeholder = "Ask a follow-up, or press Enter to finish"
-		s.input.Focus()
+	case "retrying":
+		s.items = append(s.items, askItem{kind: "notice", text: "Connection hiccup — retrying…"})
 	case "done":
 		s.phase = askDone
 	case "cancelled":
-		s.entries = append(s.entries, askEntry{"note", "Cancelled."})
+		s.items = append(s.items, askItem{kind: "notice", text: "Stopped."})
 		s.phase = askDone
 	case "error":
 		code := ev.Err()
@@ -317,13 +468,6 @@ func toastIfAway(env *Env, key, text string) tea.Cmd {
 	return toast(lvlWarn, text)
 }
 
-func firstLineOf(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
-}
-
 func (s *askScreen) Update(msg tea.Msg) (Screen, tea.Cmd) {
 	switch m := msg.(type) {
 	case TaskMsg:
@@ -344,19 +488,25 @@ func (s *askScreen) Update(msg tea.Msg) (Screen, tea.Cmd) {
 				s.fail("exit", msg, "")
 			}
 		case askSendErrMsg:
-			s.entries = append(s.entries, askEntry{"error", in.err.Error()})
+			s.items = append(s.items, askItem{kind: "error", text: in.err.Error()})
 		case taskErrMsg:
 			s.fail("start", in.Err.Error(), "")
 		}
 	case askSendErrMsg:
-		s.entries = append(s.entries, askEntry{"error", m.err.Error()})
+		s.items = append(s.items, askItem{kind: "error", text: m.err.Error()})
 	case TaskEndedMsg:
 		if m.ID == s.taskID {
 			if s.sess != nil {
 				s.sess.Close()
 			}
-			if m.Canceled && s.phase != askFailed {
-				s.entries = append(s.entries, askEntry{"note", "Cancelled."})
+			for _, it := range s.items {
+				if t := it.tool; t != nil && (t.state == toolRunning || t.state == toolQueued || t.state == toolWaiting) {
+					t.state = toolDeclined
+				}
+			}
+			s.pending, s.queue = nil, nil
+			if m.Canceled && s.phase != askFailed && s.phase != askDone {
+				s.items = append(s.items, askItem{kind: "notice", text: "Stopped."})
 			}
 			if s.phase == askRunning || s.phase == askApproval || s.phase == askWaiting {
 				s.phase = askDone
@@ -366,8 +516,105 @@ func (s *askScreen) Update(msg tea.Msg) (Screen, tea.Cmd) {
 	return s, nil
 }
 
+func back() tea.Msg { return backMsg{} }
+
+// submit sends what's in the composer, depending on the phase.
+func (s *askScreen) submit(q string) tea.Cmd {
+	q = strings.TrimSpace(q)
+	switch s.phase {
+	case askInput, askDone:
+		if q == "" {
+			return nil
+		}
+		s.input.SetValue("")
+		if s.phase == askDone && len(s.items) > 0 {
+			s.items = append(s.items, askItem{kind: "divider", text: "new session"})
+		}
+		s.question, s.taskID = q, 0
+		s.errCode, s.errMsg, s.upgrade, s.lastErrs = "", "", "", nil
+		return s.start()
+	case askWaiting:
+		if q == "" {
+			s.phase = askDone
+			return s.send(func(a *engine.AskSession) error { return a.End() })
+		}
+		s.input.SetValue("")
+		s.addUser(q)
+		s.phase = askRunning
+		return s.send(func(a *engine.AskSession) error { return a.Message(q) })
+	case askRunning:
+		if q == "" {
+			return nil
+		}
+		s.input.SetValue("")
+		s.addUser(q)
+		s.items[len(s.items)-1].queued = true
+		s.queue = append(s.queue, q)
+	}
+	return nil
+}
+
+func (s *askScreen) decide(approve bool) tea.Cmd {
+	t := s.pending
+	if t == nil {
+		s.phase = askRunning
+		return nil
+	}
+	s.pending, s.phase = nil, askRunning
+	id := t.id
+	if approve {
+		t.state, t.approved = toolRunning, true
+		return s.send(func(a *engine.AskSession) error { return a.Approve(id) })
+	}
+	t.state = toolDeclined
+	return s.send(func(a *engine.AskSession) error { return a.Decline(id) })
+}
+
+// scrollBy moves the transcript; positive is up (back in time).
+func (s *askScreen) scrollBy(n int) { s.scroll = max(s.scroll+n, 0) }
+
+func (s *askScreen) page() int { return max(s.env.MainH/2, 3) }
+
+// Wheel scrolls the transcript even while the composer has focus.
+func (s *askScreen) Wheel(delta int) (Screen, tea.Cmd) {
+	s.scrollBy(-3 * delta)
+	return s, nil
+}
+
+func (s *askScreen) toggleOutputs() {
+	var tools []*askTool
+	open := false
+	for _, it := range s.items {
+		if t := it.tool; t != nil && t.output != "" {
+			tools = append(tools, t)
+			open = open || t.expanded
+		}
+	}
+	for _, t := range tools {
+		t.expanded = !open
+	}
+}
+
 func (s *askScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 	key := k.String()
+	// Transcript keys work in every phase that has one.
+	switch key {
+	case "pgup":
+		s.scrollBy(s.page())
+		return s, nil, true
+	case "pgdown":
+		s.scrollBy(-s.page())
+		return s, nil, true
+	case "ctrl+t":
+		s.showThoughts = !s.showThoughts
+		return s, nil, true
+	case "ctrl+o":
+		s.toggleOutputs()
+		return s, nil, true
+	case "ctrl+end":
+		s.scroll = 0
+		return s, nil, true
+	}
 	switch s.phase {
 	case askConsent:
 		switch key {
@@ -375,88 +622,33 @@ func (s *askScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 			s.consent = true
 			if s.question == "" {
 				s.phase = askInput
-				s.input.Focus()
 				return s, nil, true
 			}
 			return s, s.start(), true
 		case "n", "N", "esc", "enter":
-			return s, tea.Batch(toast(lvlInfo, "Nothing was sent."), func() tea.Msg { return backMsg{} }), true
+			return s, tea.Batch(toast(lvlInfo, "Nothing was sent."), back), true
 		}
 		return s, nil, true
-	case askInput, askWaiting:
-		switch key {
-		case "enter":
-			q := strings.TrimSpace(s.input.Value())
-			if s.phase == askInput {
-				if q == "" {
-					return s, nil, true
-				}
-				s.question = q
-				s.input.SetValue("")
-				return s, s.start(), true
-			}
-			if q == "" {
-				s.phase = askDone
-				return s, s.send(func(a *engine.AskSession) error { return a.End() }), true
-			}
-			s.input.SetValue("")
-			s.entries = append(s.entries, askEntry{"you", q})
-			s.phase = askRunning
-			s.scroll = 0
-			return s, s.send(func(a *engine.AskSession) error { return a.Message(q) }), true
-		case "esc":
-			if s.phase == askWaiting {
-				s.phase = askDone
-				return s, tea.Batch(s.send(func(a *engine.AskSession) error { return a.End() }), func() tea.Msg { return backMsg{} }), true
-			}
-			return s, func() tea.Msg { return backMsg{} }, true
-		case "pgup":
-			s.scroll += 5
-			return s, nil, true
-		case "pgdown":
-			s.scroll = max(s.scroll-5, 0)
-			return s, nil, true
-		}
-		var cmd tea.Cmd
-		s.input, cmd = s.input.Update(k)
-		return s, cmd, true
 	case askApproval:
-		if s.pending == nil {
-			s.phase = askRunning
-			return s, nil, true
-		}
-		id, summary := s.pending.ToolUseID, s.pending.Summary
 		switch key {
 		case "y", "Y":
-			s.pending, s.phase = nil, askRunning
-			s.entries = append(s.entries, askEntry{"answer", "Approved: " + summary})
-			return s, s.send(func(a *engine.AskSession) error { return a.Approve(id) }), true
-		case "n", "N", "enter", "esc":
-			s.pending, s.phase = nil, askRunning
-			s.entries = append(s.entries, askEntry{"answer", "Declined: " + summary})
-			return s, s.send(func(a *engine.AskSession) error { return a.Decline(id) }), true
-		case "pgup":
-			s.scroll += 5
-		case "pgdown":
-			s.scroll = max(s.scroll-5, 0)
+			return s, s.decide(true), true
+		case "n", "N", "esc":
+			return s, s.decide(false), true
+		case "left", "right", "tab", "shift+tab", "h", "l":
+			s.choice = 1 - s.choice
+		case "enter":
+			return s, s.decide(s.choice == 0), true
+		case "up":
+			s.scrollBy(1)
+		case "down":
+			s.scrollBy(-1)
 		}
 		return s, nil, true
-	case askRunning:
-		switch key {
-		case "esc":
-			s.env.Tasks.Cancel(s.taskID)
-			return s, toast(lvlWarn, "Stopping the assistant…"), true
-		case "pgup":
-			s.scroll += 5
-			return s, nil, true
-		case "pgdown":
-			s.scroll = max(s.scroll-5, 0)
-			return s, nil, true
-		}
-	case askDone, askFailed:
+	case askFailed:
 		switch key {
 		case "esc", "enter":
-			return s, func() tea.Msg { return backMsg{} }, true
+			return s, back, true
 		case "n":
 			return s, nav(newAskFor(s.env, s.server, "")), true
 		case "l":
@@ -467,172 +659,86 @@ func (s *askScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 			if s.upgrade != "" {
 				return s, copyCmd(s.upgrade, "Copied the upgrade link"), true
 			}
-		case "pgup":
-			s.scroll += 5
+		case "up":
+			s.scrollBy(1)
 			return s, nil, true
-		case "pgdown":
-			s.scroll = max(s.scroll-5, 0)
+		case "down":
+			s.scrollBy(-1)
+			return s, nil, true
+		}
+		return s, nil, false
+	}
+
+	// The composer: input, running, waiting, done.
+	switch key {
+	case "enter":
+		if s.phase == askInput && strings.TrimSpace(s.input.Value()) == "" && s.sugg >= 0 {
+			s.question = askSuggestions[s.sugg]
+			return s, s.submit(s.question), true
+		}
+		return s, s.submit(s.input.Value()), true
+	case "esc":
+		switch s.phase {
+		case askRunning:
+			s.env.Tasks.Cancel(s.taskID)
+			return s, nil, true
+		case askWaiting:
+			s.phase = askDone
+			return s, tea.Batch(s.send(func(a *engine.AskSession) error { return a.End() }), back), true
+		}
+		return s, back, true
+	case "up", "down":
+		if s.input.Update(k) {
+			return s, nil, true
+		}
+		if s.phase == askInput && len(s.items) == 0 && s.input.Value() == "" {
+			if key == "up" {
+				s.sugg = (max(s.sugg, 0) + len(askSuggestions) - 1) % len(askSuggestions)
+			} else {
+				s.sugg = (s.sugg + 1) % len(askSuggestions)
+			}
+			return s, nil, true
+		}
+		if key == "up" {
+			s.scrollBy(1)
+		} else {
+			s.scrollBy(-1)
+		}
+		return s, nil, true
+	}
+	if s.input.Update(k) {
+		s.sugg = -1
+		return s, nil, true
+	}
+	return s, nil, true
+}
+
+// Click: suggestions, tool rows (expand), the approval buttons and the
+// thinking line.
+func (s *askScreen) Click(id string, _ bool) (Screen, tea.Cmd, bool) {
+	switch {
+	case id == "ask:approve" && s.phase == askApproval:
+		return s, s.decide(true), true
+	case id == "ask:decline" && s.phase == askApproval:
+		return s, s.decide(false), true
+	case id == "ask:thoughts":
+		s.showThoughts = !s.showThoughts
+		return s, nil, true
+	}
+	if v, ok := zoneArg(id, "ask:sugg:"); ok && s.phase == askInput {
+		if i, err := strconv.Atoi(v); err == nil && i >= 0 && i < len(askSuggestions) {
+			s.question = askSuggestions[i]
+			return s, s.submit(s.question), true
+		}
+	}
+	if v, ok := zoneArg(id, "ask:tool:"); ok {
+		if i, err := strconv.Atoi(v); err == nil && i >= 0 && i < len(s.items) && s.items[i].tool != nil {
+			t := s.items[i].tool
+			t.expanded = !t.expanded && t.output != ""
 			return s, nil, true
 		}
 	}
 	return s, nil, false
-}
-
-var (
-	mdBold = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	mdCode = regexp.MustCompile("`([^`]+)`")
-)
-
-// mdLine renders the little markdown the assistant uses (bold, code,
-// headings, bullets) on one already-wrapped line.
-func mdLine(l string) string {
-	t := strings.TrimSpace(l)
-	if strings.HasPrefix(t, "#") {
-		return theme.Title.Render(strings.TrimSpace(strings.TrimLeft(t, "#")))
-	}
-	l = mdBold.ReplaceAllStringFunc(l, func(m string) string { return theme.Title.Render(m[2 : len(m)-2]) })
-	l = mdCode.ReplaceAllStringFunc(l, func(m string) string { return code(m[1 : len(m)-1]) })
-	return l
-}
-
-func (s *askScreen) transcript(w int) []string {
-	var out []string
-	for _, e := range s.entries {
-		switch e.kind {
-		case "you":
-			out = append(out, "")
-			for i, l := range wrap(e.text, w-4) {
-				lead := "    "
-				if i == 0 {
-					lead = theme.AccentFg.Render("you ")
-				}
-				out = append(out, lead+theme.Base.Render(l))
-			}
-			out = append(out, "")
-		case "text":
-			for _, para := range strings.Split(strings.TrimRight(e.text, "\n"), "\n") {
-				if strings.TrimSpace(para) == "" {
-					out = append(out, "")
-					continue
-				}
-				indent := ""
-				if strings.HasPrefix(strings.TrimSpace(para), "- ") || strings.HasPrefix(strings.TrimSpace(para), "* ") {
-					para = "• " + strings.TrimSpace(para)[2:]
-					indent = "  "
-				}
-				for i, l := range wrap(para, w-2-len(indent)) {
-					if i > 0 {
-						l = indent + l
-					}
-					out = append(out, "  "+mdLine(l))
-				}
-			}
-		case "tool":
-			out = append(out, "  "+theme.Dim.Render(trunc(e.text, w-2)))
-		case "result":
-			out = append(out, "  "+theme.Dim.Render(theme.GlyphOK+" "+trunc(e.text, w-4)))
-		case "error":
-			out = append(out, "  "+theme.Err.Render(theme.GlyphFail+" ")+theme.Dim.Render(trunc(e.text, w-4)))
-		case "answer":
-			out = append(out, "  "+theme.Dim.Render(trunc(e.text, w-2)))
-		case "note":
-			out = append(out, "  "+theme.Dim.Render(trunc(e.text, w-2)))
-		}
-	}
-	return out
-}
-
-// Status: plan and sessions left, on the right of the header.
-func (s *askScreen) Status() string {
-	right := ""
-	if s.plan != "" {
-		right = s.plan + " plan"
-	}
-	if s.left != "" {
-		right += " · " + s.left + " sessions left"
-	}
-	if s.readOnly {
-		right += " · read-only"
-	}
-	return theme.Dim.Render(strings.TrimPrefix(right, " · "))
-}
-
-func (s *askScreen) View(w, h int) string {
-	head := []string{""}
-
-	var foot []string
-	switch s.phase {
-	case askConsent:
-		if s.server != "" {
-			lines := append(head, "")
-			lines = append(lines, wrap("Send redacted status, logs and history from server "+s.server+" to the Muster Assistant?", w)...)
-			lines = append(lines, "", theme.Dim.Render("Secrets and tokens are removed on this computer before anything is sent."),
-				theme.Dim.Render("Your answer is saved in ~/.muster/assistant/servers.json."))
-			return block(lines, w, h)
-		}
-		name := "this project"
-		if p := s.env.State.Project; p != nil {
-			name = p.Name()
-		}
-		lines := append(head, "")
-		lines = append(lines, wrap("Send redacted logs and config from "+name+" to the Muster Assistant?", w)...)
-		lines = append(lines, "", theme.Dim.Render("Secrets, tokens and .env values are removed on this computer before anything is sent."),
-			theme.Dim.Render("Your answer is saved in .muster/assistant.json (kept out of git)."))
-		return block(lines, w, h)
-	case askInput:
-		s.input.Width = w
-		title, eg := "What do you need help with?", "e.g. why did api fail? · is web healthy? · what changed since the last deploy?"
-		if s.server != "" {
-			title, eg = "What do you want to know about "+s.server+"?", "e.g. is everything healthy? · why is web slow? · what was deployed last?"
-		}
-		lines := append(head, "", theme.Title.Render(title), s.input.View(), "",
-			theme.Dim.Render(eg))
-		return block(lines, w, h)
-	case askApproval:
-		if p := s.pending; p != nil {
-			foot = append(foot, rule(w), theme.Warning.Render("▸ ")+theme.Title.Render(trunc(p.Summary, w-2)))
-			if p.Diff != "" {
-				for _, l := range tail(splitLines(p.Diff), 8) {
-					foot = append(foot, styleDiff(l, w))
-				}
-			}
-			q := "Run this? "
-			if s.server != "" {
-				q = "Run this on " + s.server + "? "
-			}
-			foot = append(foot, theme.Warning.Render("? ")+q+theme.Dim.Render("[y/N]"))
-		}
-	case askWaiting:
-		s.input.Width = w
-		foot = append(foot, rule(w), s.input.View())
-	case askRunning:
-		foot = append(foot, theme.AccentFg.Render(s.env.Spin())+theme.Dim.Render(" thinking…"))
-	case askFailed:
-		foot = append(foot, rule(w))
-		foot = append(foot, theme.Err.Render(theme.GlyphFail+" ")+trunc(s.errMsg, w-2))
-		switch s.errCode {
-		case "not_logged_in", "unauthorized":
-			foot = append(foot, "  Sign in to Fleet Cloud: "+code("cloud login")+theme.Dim.Render(" · l"))
-		case "payment_required":
-			foot = append(foot, "  Upgrade to keep going: "+theme.Base.Render(trunc(s.upgrade, w-26))+theme.Dim.Render(" · c copy"))
-		case "disabled":
-			foot = append(foot, theme.Dim.Render("  Turn it on: muster settings --global assistant on"))
-		case "network_error":
-			foot = append(foot, theme.Dim.Render("  Check your connection and try again."))
-		case "server_unreachable":
-			foot = append(foot, "  Check the server: "+code("fleet test "+s.server))
-		}
-	}
-
-	body := s.transcript(w)
-	avail := max(h-len(head)-len(foot), 0)
-	end := max(len(body)-s.scroll, 0)
-	start := max(end-avail, 0)
-	lines := append(head, body[start:end]...)
-	for len(lines) < h-len(foot) {
-		lines = append(lines, "")
-	}
-	return block(append(lines, foot...), w, h)
 }
 
 func (s *askScreen) Hint() string { return "" }
@@ -642,13 +748,13 @@ func (s *askScreen) Footer() []KeyHelp {
 	case askConsent:
 		return []KeyHelp{{"y", "send redacted data"}, {"n", "cancel — nothing is sent"}}
 	case askInput:
-		return []KeyHelp{{"enter", "ask"}, {"esc", "back"}}
+		return []KeyHelp{{"enter", "ask"}, {"↑↓", "suggestions"}, {"esc", "back"}}
 	case askApproval:
-		return []KeyHelp{{"y", "run it"}, {"n", "decline"}}
+		return []KeyHelp{{"y", "approve"}, {"n", "decline"}, {"pgup", "scroll"}}
 	case askRunning:
-		return []KeyHelp{{"pgup", "scroll"}, {"esc", "stop"}}
+		return []KeyHelp{{"esc", "stop"}, {"ctrl+t", "thoughts"}, {"ctrl+o", "tool output"}, {"pgup", "scroll"}}
 	case askWaiting:
-		return []KeyHelp{{"enter", "send / finish"}, {"pgup", "scroll"}, {"esc", "finish"}}
+		return []KeyHelp{{"enter", "send / finish"}, {"ctrl+t", "thoughts"}, {"ctrl+o", "tool output"}, {"esc", "finish"}}
 	case askFailed:
 		switch s.errCode {
 		case "not_logged_in", "unauthorized":
@@ -658,11 +764,19 @@ func (s *askScreen) Footer() []KeyHelp {
 		}
 		return []KeyHelp{{"n", "try again"}, {"esc", "back"}}
 	case askDone:
-		return []KeyHelp{{"n", "new question"}, {"pgup", "scroll"}, {"esc", "back"}}
+		return []KeyHelp{{"enter", "ask again"}, {"ctrl+t", "thoughts"}, {"ctrl+o", "tool output"}, {"esc", "back"}}
 	}
 	return nil
 }
 
 func (s *askScreen) Keys() []KeyHelp {
-	return []KeyHelp{{"y / n", "run / decline a proposed action"}, {"Enter", "send a follow-up (empty: finish)"}, {"PgUp PgDn", "scroll"}, {"n", "new question (when finished)"}, {"Esc", "stop / back"}}
+	return []KeyHelp{
+		{"Enter", "send (empty after an answer: finish)"},
+		{"Alt+Enter / Ctrl+J", "new line"},
+		{"y / n", "approve / decline a proposed action"},
+		{"Ctrl+T", "show or hide thinking notes"},
+		{"Ctrl+O / click", "show or hide tool output"},
+		{"PgUp PgDn / wheel", "scroll"},
+		{"Esc", "stop / finish / back"},
+	}
 }
