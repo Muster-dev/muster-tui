@@ -59,6 +59,8 @@ type (
 		body  []string
 		yes   string
 		onYes tea.Cmd
+		// danger: a destructive action (red title and button).
+		danger bool
 	}
 	fullscreenMsg struct{ on bool }
 )

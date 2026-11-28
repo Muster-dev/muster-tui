@@ -124,6 +124,10 @@ func (d *dashboard) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		return d, tea.Batch(refresh("status"), d.env.loadFleetHealth()), true
 	case "D":
 		return d, runLine("docker"), true
+	case "e":
+		return d, runLine("env"), true
+	case "o":
+		return d, runLine("rollout"), true
 	default:
 		return d, nil, false
 	}
@@ -137,6 +141,9 @@ func (d *dashboard) Click(id string, double bool) (Screen, tea.Cmd, bool) {
 		}
 		_, cmd, ok := d.srv.Click(id, double)
 		return d, cmd, ok
+	}
+	if arg, ok := zoneArg(id, "dash:rollout:"); ok {
+		return d, runLine("rollout " + arg), true
 	}
 	if arg, ok := zoneArg(id, "dash:row:"); ok {
 		for i, r := range d.rows() {
@@ -166,6 +173,11 @@ func (d *dashboard) Footer() []KeyHelp {
 	if d.sel < len(rows) && rows[d.sel].kind == "service" {
 		out = append(out, KeyHelp{"L", "logs"})
 	}
+	if len(st.Rollouts()) > 0 {
+		out = append(out, KeyHelp{"o", "rollouts"})
+	} else if st.Caps.EnvFlags {
+		out = append(out, KeyHelp{"e", "env"})
+	}
 	return append(out, KeyHelp{"r", "refresh"})
 }
 
@@ -176,7 +188,7 @@ func (d *dashboard) Keys() []KeyHelp {
 		}
 		return []KeyHelp{{"s", "set up this folder"}, {"a", "add a server"}, {"c", "sign in to Fleet Cloud"}, {"D", "Docker on this computer"}}
 	}
-	return []KeyHelp{{"↑ ↓ / j k", "select a service or server"}, {"enter", "open it"}, {"d", "deploy (servers ask first)"}, {"L", "logs of the selected service"}, {"r", "check health now"}, {"D", "Docker"}}
+	return []KeyHelp{{"↑ ↓ / j k", "select a service or server"}, {"enter", "open it"}, {"d", "deploy (servers ask first)"}, {"L", "logs of the selected service"}, {"r", "check health now"}, {"o", "rollouts and versions"}, {"e", "env & flags"}, {"D", "Docker"}}
 }
 
 // welcome is the launcher shown with no project and no servers: the
@@ -286,8 +298,13 @@ func (d *dashboard) View(w, h int) string {
 			} else {
 				last = theme.Err.Render("failed") + theme.Dim.Render(" "+when)
 			}
-			if v := firstNonEmpty(ev.Version, ev.Image, shortSHA(ev.Commit)); v != "" {
-				version = v
+		}
+		if v := ss.Running(); v != "" {
+			version = midTrunc(v, 22)
+		}
+		if ro := ss.Rollout; ro.InProgress() {
+			if c := ro.Candidate(); c != nil && c.Version != "" {
+				version += theme.Dim.Render(" → ") + theme.AccentFg.Render(midTrunc(c.Version, 18)) + theme.Dim.Render(" "+pct(candidateShare(ro)))
 			}
 		}
 		cur := " "
@@ -299,6 +316,16 @@ func (d *dashboard) View(w, h int) string {
 			row += "  " + version
 		}
 		add(d.env.mark("dash:row:service:"+k, fit(row, w)))
+	}
+
+	// Rollouts in progress: one line each (the service screen has the card).
+	if active := st.Rollouts(); len(active) > 0 {
+		add("", spread(section("Rollouts"), theme.Dim.Render(plural(len(active), "rollout")+" in progress"), w))
+		for _, k := range active {
+			ss := st.Svc(k)
+			line := compactRollout(k, ss.Rollout, ss.RolloutAt, now, d.env.Spin(), nameW, w-4)
+			add(d.env.mark("dash:rollout:"+k, "    "+line))
+		}
 	}
 
 	// Servers: a short section; Enter opens one.
@@ -415,8 +442,8 @@ func activityLine(ev engine.HistoryEvent, now time.Time, w int) string {
 		status = theme.Err.Render(theme.GlyphFail + " " + firstNonEmpty(ev.Status, "failed"))
 	}
 	line := theme.Dim.Render(fit(when, 6)) + "  " + fit(ev.Service, 10) + " " + fit(ev.Action, 9) + " " + fit(status, 10)
-	if c := shortSHA(ev.Commit); c != "" {
-		line += "  " + theme.Dim.Render(c)
+	if v := firstNonEmpty(ev.Version, shortSHA(ev.Commit)); v != "" {
+		line += "  " + theme.Dim.Render(midTrunc(v, 24))
 	}
 	return trunc(line, w)
 }

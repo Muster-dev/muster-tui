@@ -1,0 +1,45 @@
+ muster  ›  api › Rollout                                                                                                                             3 healthy
+
+
+                                       Blue-green · preview ready                                                   1m36s
+
+                                         ● Live · blue      v1.4.1    api:v1.4.1                          3/3 pods   100%
+                                         ● Preview · green  v1.5.0    api:v1.5.0                          3/3 pods     0%
+
+                                         Traffic  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  all on blue
+                                         Preview  acme-api-preview  try the new version here first
+                                         Step     ●─○  1 of 2
+                                         Next     p promote — switch all traffic to green
+                                         Checks   ✓ pod_stability  ✓ health   just now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ acme-store  ⎇ main                                                                        p promote · a abort · w watch · r refresh    ? help  ctrl+k commands

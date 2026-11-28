@@ -50,6 +50,11 @@ type svcRun struct {
 	hint       *engine.Hint // Likely cause / Try (muster ≥ 0.7)
 	fixed      bool         // its fix was applied
 	seen       int          // events received this attempt (stream mode)
+	// Blue-green / canary (muster ≥ 0.8): the rollout as its events tell
+	// it, and whether it stopped at a step waiting for promote.
+	ro     *engine.Rollout
+	roAt   time.Time
+	paused bool
 }
 
 func (r *svcRun) step(label string) *step {
@@ -365,6 +370,7 @@ func (d *deployScreen) beginRun(r *svcRun) {
 	r.start, r.end = d.env.Now(), time.Time{}
 	r.attempts++
 	r.collapsed, r.rolledBack, r.hint, r.fixed, r.seen = false, false, nil, false, 0
+	r.ro, r.roAt, r.paused = nil, time.Time{}, false
 	d.env.State.Svc(r.key).Deploying = true
 }
 
@@ -482,6 +488,9 @@ func (d *deployScreen) onEvent(ev engine.DeployEvent) tea.Cmd {
 		}
 		return s
 	}
+	if r.onRolloutEvent(ev, now) {
+		return nil
+	}
 	switch ev.Event {
 	case "start":
 		r.logFile = ev.LogFile
@@ -524,6 +533,17 @@ func (d *deployScreen) onEvent(ev engine.DeployEvent) tea.Cmd {
 		switch ev.Status {
 		case "success":
 			s.state = rsOK
+		case "paused":
+			// Blue-green awaiting promotion / canary at a manual step: not
+			// an error (exit 0); promote continues it.
+			s.state = rsOK
+			r.paused = true
+		case "aborted":
+			s.state = rsFailed
+			r.exitCode = max(ev.ExitCode, 1)
+			if r.reason == "" {
+				r.reason = "The rollout was aborted and traffic went back to the stable version."
+			}
 		case "timeout":
 			s.state = rsFailed
 			r.timeout = ev.Timeout
@@ -935,6 +955,16 @@ func (d *deployScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 			if !d.dry && len(d.runs) > 0 {
 				return d, runLine("logs " + d.runs[clamp(d.sel, 0, len(d.runs)-1)].key), true
 			}
+		case "p":
+			if p := d.pausedRuns(); len(p) > 0 {
+				d.adoptRollout(p[0])
+				return d, promoteFlow(d.env, p[0].key), true
+			}
+		case "w":
+			if p := d.pausedRuns(); len(p) > 0 {
+				svc := p[0].key
+				return d, func() tea.Msg { return rolloutRunMsg{svc: svc, action: rolloutAction{kind: "watch"}} }, true
+			}
 		}
 	}
 	switch key {
@@ -1053,6 +1083,13 @@ func (d *deployScreen) runLines(i int, r *svcRun, w int) []string {
 		if r.rolledBack {
 			note = theme.Warning.Render("rolled back")
 		}
+	case rsOK:
+		if r.paused && r.ro != nil {
+			note = theme.AccentFg.Render("paused at " + pct(r.ro.Weight))
+			if r.ro.State == "awaiting_promotion" {
+				note = theme.AccentFg.Render("preview ready")
+			}
+		}
 	}
 	if r.attempts > 1 && r.state == rsRunning {
 		note = theme.Dim.Render(fmt.Sprintf("attempt %d", r.attempts))
@@ -1088,6 +1125,9 @@ func (d *deployScreen) runLines(i int, r *svcRun, w int) []string {
 	if r.state == rsRunning && len(r.steps) == 0 {
 		out = append(out, "   "+theme.AccentFg.Render(spin)+theme.Dim.Render(" starting…"))
 	}
+	if r.ro != nil && (r.state == rsRunning || r.state == rsOK || r.state == rsFailed) {
+		out = append(out, r.rolloutLines(w, spin, now)...)
+	}
 	if r.state == rsOK {
 		for _, wn := range r.warnings {
 			out = append(out, "   "+theme.Warning.Render(theme.GlyphWarn)+" "+theme.Dim.Render(trunc(wn, w-6)))
@@ -1100,6 +1140,8 @@ func skipText(reason string) string {
 	switch reason {
 	case "locked":
 		return "skipped — another deploy holds the lock"
+	case "rollout_in_progress":
+		return "skipped — a rollout is in progress (promote or abort it first)"
 	case "":
 		return "skipped"
 	}
@@ -1189,6 +1231,17 @@ func (d *deployScreen) summaryLines(w int) []string {
 		out = append(out, theme.Err.Render(theme.GlyphFail+" ")+d.fatal)
 	case d.phase == phAborted:
 		out = append(out, theme.Warning.Render(theme.GlyphWarn+" Deploy stopped")+theme.Dim.Render(fmt.Sprintf(" — %d deployed, %d not run", ok, skipped+failed)))
+	case failed == 0 && skipped == 0 && len(d.pausedRuns()) > 0:
+		p := d.pausedRuns()
+		what := p[0].key + " is waiting for promote"
+		if len(p) > 1 {
+			what = plural(len(p), "rollout") + " waiting for promote"
+		}
+		head := theme.OK.Render(theme.GlyphOK+" Deployed "+plural(ok, "service")+took) + theme.Dim.Render(" · ") + theme.AccentFg.Render("‖ "+what)
+		if ok == len(p) {
+			head = theme.AccentFg.Render("‖ Rollout started"+took) + theme.Dim.Render(" — ") + what
+		}
+		out = append(out, head)
 	case failed == 0 && skipped == 0:
 		out = append(out, theme.OK.Render(theme.GlyphOK+" Deployed "+plural(ok, "service")+took))
 	default:
@@ -1214,9 +1267,16 @@ func (d *deployScreen) doneCard(w, h int) string {
 	for i, r := range d.runs {
 		row := d.runLines(i, r, min(iw, 64))[0]
 		c.body = append(c.body, row)
+		if r.paused && r.state == rsOK {
+			if rl := r.rolloutLines(min(iw, 64), d.env.Spin(), d.env.Now()); len(rl) > 0 {
+				c.body = append(c.body, rl[0])
+			}
+		}
 	}
 	keys := []KeyHelp{{"enter", "back"}, {"ctrl+o", "full log"}, {"s", "status"}}
-	if len(d.runs) > 0 {
+	if p := d.pausedRuns(); len(p) > 0 {
+		keys = []KeyHelp{{"p", "promote " + p[0].key}, {"w", "watch rollout"}, {"enter", "back"}, {"ctrl+o", "full log"}}
+	} else if len(d.runs) > 0 {
 		keys = append(keys, KeyHelp{"L", "logs " + d.runs[clamp(d.sel, 0, len(d.runs)-1)].key})
 	}
 	c.actions = d.env.hints(keys)
@@ -1301,6 +1361,9 @@ func (d *deployScreen) Footer() []KeyHelp {
 	case phDone, phAborted:
 		if d.dry && d.fatal == "" && d.phase == phDone {
 			return []KeyHelp{{"enter", "deploy for real"}, {"esc", "back"}}
+		}
+		if p := d.pausedRuns(); len(p) > 0 {
+			return []KeyHelp{{"p", "promote"}, {"w", "watch rollout"}, {"enter/esc", "back"}, {"ctrl+o", "full log"}}
 		}
 		return []KeyHelp{{"enter/esc", "back"}, {"ctrl+o", "full log"}}
 	}

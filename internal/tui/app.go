@@ -94,7 +94,7 @@ func (m Model) Init() tea.Cmd {
 		// the dashboard fills in first.
 		cmds = append(cmds, m.env.loadStatus(), m.env.loadHistory())
 	}
-	cmds = append(cmds, m.env.loadDocker(), m.env.loadFleet(), m.env.loadFleetHelp(), m.env.loadAskHelp(), tickRefresh(), tickFleet())
+	cmds = append(cmds, m.env.loadDocker(), m.env.loadFleet(), m.env.loadFleetHelp(), m.env.loadAskHelp(), m.env.loadRootHelp(), tickRefresh(), tickFleet())
 	if !m.env.State.Caps.Known {
 		cmds = append(cmds, m.env.loadVersion())
 	}
@@ -251,6 +251,26 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case confirmMsg:
 		m.overlay = newConfirm(m.env, msg)
 		return nil
+	case choiceMsg:
+		m.overlay = newChoice(m.env, msg)
+		return nil
+	case execTaskMsg:
+		return msg.start()
+	case flagToggledMsg:
+		where := msg.env
+		if msg.local {
+			where = "your local override"
+		}
+		if msg.err != nil {
+			return m.setToast(lvlErr, "Couldn't toggle "+msg.name+": "+errText(msg.err))
+		}
+		return tea.Batch(m.setToast(lvlOK, "Toggled "+msg.name+" in "+firstNonEmpty(where, "the default environment")), m.env.loadFlags())
+	case rolloutRunMsg:
+		if s, ok := m.screens["rollout:"+msg.svc].(*rolloutScreen); ok {
+			return tea.Batch(m.open(s), s.start(msg.action))
+		}
+		a := msg.action
+		return m.open(newRolloutScreen(m.env, msg.svc, &a))
 	case fullscreenMsg:
 		m.env.Fullscreen = msg.on
 		return nil
@@ -294,6 +314,9 @@ func (m *Model) dispatch(tm TaskMsg, now time.Time) tea.Cmd {
 				m.env.State.HookChanges = m.env.State.Project.HookChanges()
 			}
 		}
+		if rm, ok := tm.Msg.(rootHelpMsg); ok && rm.err == nil && !m.env.NoAutoLoad {
+			cmds = append(cmds, m.env.loadFlags())
+		}
 		if vm, ok := tm.Msg.(versionMsg); ok && vm.err == nil {
 			cmds = append(cmds, m.versionNotice())
 			if m.env.V07() {
@@ -316,7 +339,7 @@ func (m *Model) dispatch(tm TaskMsg, now time.Time) tea.Cmd {
 		}
 	}
 	switch inner := tm.Msg.(type) {
-	case navMsg, runLineMsg, toastMsg, refreshMsg, reloadConfigMsg, execMsg, confirmMsg, backMsg, prefillMsg:
+	case navMsg, runLineMsg, toastMsg, refreshMsg, reloadConfigMsg, execMsg, confirmMsg, choiceMsg, rolloutRunMsg, flagToggledMsg, backMsg, prefillMsg:
 		cmds = append(cmds, func() tea.Msg { return inner })
 	}
 	cmds = append(cmds, m.broadcast(tm))

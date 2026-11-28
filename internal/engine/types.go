@@ -25,6 +25,13 @@ type ServiceStatus struct {
 	LockedBy   *Lock       `json:"locked_by"`
 	Deploying  bool        `json:"deploying"`
 	Replicas   *Replicas   `json:"replicas"`
+
+	// muster ≥ 0.8: what the service runs and how it rolls out.
+	Version  string   `json:"version"`
+	Image    string   `json:"image"`
+	Revision FlexInt  `json:"revision"`
+	Strategy string   `json:"strategy"` // rolling, blue-green, canary
+	Rollout  *Rollout `json:"rollout"`  // in progress (or a multi-ReplicaSet rolling update)
 }
 
 // LastDeploy is the newest deploy event for a service (status --json).
@@ -100,6 +107,7 @@ type HistoryEvent struct {
 	Duration  float64 `json:"duration"`
 	Image     string  `json:"image"`
 	Version   string  `json:"version"`
+	Strategy  string  `json:"strategy"` // muster ≥ 0.8
 }
 
 // Time parses the timestamp (local "2006-01-02 15:04:05" or RFC 3339).
@@ -206,6 +214,38 @@ type DeployEvent struct {
 	Skipped    int              `json:"skipped"`
 	RolledBack int              `json:"rolled_back"`
 	Services   []SummaryService `json:"services"`
+	Paused     int              `json:"paused"`
+
+	// Rollout events (muster ≥ 0.8): rollout_step, traffic_shift, analysis,
+	// promoted, aborted, rollout_state; done carries strategy/rollout_state.
+	Strategy                 string          `json:"strategy"`
+	Step                     int             `json:"step"`
+	TotalSteps               int             `json:"total_steps"`
+	Weight                   float64         `json:"weight"`
+	Version                  string          `json:"version"`
+	StableVersion            string          `json:"stable_version"`
+	CandidateVersion         string          `json:"candidate_version"`
+	PauseRaw                 json.RawMessage `json:"pause"`
+	ElapsedSeconds           int             `json:"elapsed_seconds"`
+	Mechanism                string          `json:"mechanism"`
+	StableWeight             float64         `json:"stable_weight"`
+	CandidateWeight          float64         `json:"candidate_weight"`
+	EffectiveCandidateWeight float64         `json:"effective_candidate_weight"`
+	PreviewService           string          `json:"preview_service"`
+	Track                    string          `json:"track"`
+	Checks                   []RolloutCheck  `json:"checks"`
+	ConsecutiveFailures      int             `json:"consecutive_failures"`
+	MaxFailures              int             `json:"max_failures"`
+	PreviousVersion          string          `json:"previous_version"`
+	Image                    string          `json:"image"`
+	RestoredVersion          string          `json:"restored_version"`
+	AbortedVersion           string          `json:"aborted_version"`
+	SafeVersion              string          `json:"safe_version"`
+	Detail                   string          `json:"detail"`
+	RolloutState             string          `json:"rollout_state"`
+	Mode                     string          `json:"mode"`
+	CheckedAt                string          `json:"checked_at"`
+	Rollout                  *Rollout        `json:"rollout"`
 
 	Raw json.RawMessage `json:"-"`
 }
@@ -258,6 +298,11 @@ type SummaryService struct {
 	Duration float64 `json:"duration"`
 	Health   string  `json:"health"`
 	LogFile  string  `json:"log_file"`
+	// muster ≥ 0.8
+	Version      string `json:"version"`
+	Image        string `json:"image"`
+	Strategy     string `json:"strategy"`
+	RolloutState string `json:"rollout_state"`
 }
 
 // UnmarshalJSON also accepts a bare service name (error events list the
@@ -297,6 +342,11 @@ type DeployOptions struct {
 	// reported not_run), and start at From in deploy order.
 	StopOnFailure bool
 	From          string
+	// muster ≥ 0.8: strategy override, version label, and stop a
+	// blue-green/canary rollout at its first step.
+	Strategy string
+	Version  string
+	NoWait   bool
 }
 
 // DeployStream is a running deploy.
@@ -322,6 +372,15 @@ func (e *Engine) Deploy(ctx context.Context, services []string, opt DeployOption
 	}
 	if opt.From != "" {
 		args = append(args, "--from", opt.From)
+	}
+	if opt.Strategy != "" {
+		args = append(args, "--strategy", opt.Strategy)
+	}
+	if opt.Version != "" {
+		args = append(args, "--version", opt.Version)
+	}
+	if opt.NoWait {
+		args = append(args, "--no-wait")
 	}
 	args = append(args, services...)
 	return e.Stream(ctx, args...)

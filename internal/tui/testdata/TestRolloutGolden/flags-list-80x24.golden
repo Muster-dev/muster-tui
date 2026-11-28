@@ -1,0 +1,24 @@
+ muster  ›  Env & flags                              local   acme-store  ⎇ main
+
+ Environment  [local]  staging   production
+  Keys  [Flags]  Diff   History   Check
+ ──────────────────────────────────────────────────────────────────────────────
+   Value          Flag            Type     Source            Description
+ ▸ ● on           new_checkout    bool     ⚑ local override  Stripe Checkout v2
+   ○ off          dark_mode       bool     base              Dark theme for th…
+   = typesense    search_backend  string   env               Which search serv…
+   ● on           rate_limit_v2   bool     env
+
+ MUSTER_FLAG_NEW_CHECKOUT · space toggles a bool flag · L sets a local overrid…
+
+
+
+
+
+
+
+
+
+
+
+      space toggle · L local override · e environment · tab section · r refresh

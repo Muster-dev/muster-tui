@@ -26,13 +26,61 @@ keeps the fallbacks below for older CLIs.
 | 4 | hook approval without a terminal | `hooks status --json`, `hooks approve --yes --json` | approvals screen; the CLI is the authority |
 | 5 | k8s diagnostics in JSON | `diagnosis` event | Likely cause / Try in the failure view |
 | 6 | preflight / gate details | partly (`files` on `hooks_not_approved`) | open: preflight checks as structured detail |
-| 7 | version / image per service | open | — |
+| 7 | version / image per service | open (0.8: done, see below) | 0.8: version columns, rollout card |
 | 8 | restart | `restart <svc> --json` | `restart` command |
 | 9 | rollback / logs as JSON | `rollback --json`, `logs --json --tail N [--follow]` | both |
 | 10 | status details | stack, target, last deploy, lock holders, replicas | service screen, dashboard lock notice; open: latency and error detail |
 | 11 | fleet | one shape for `fleet list` / `fleet status` | Servers view (both shapes parsed), `U` fleet health |
 | — | failure explanations | `hint` event, `explain --json`, `explain --fix --yes` | failure view and `explain` screen, Fix after a confirm |
 | — | assistant | `ask --json` | `ask` screen, Explain with AI |
+
+## Status with muster 0.8 (main, unreleased)
+
+Rollouts and env/flags landed on muster main while `muster --version`
+still says 0.7.3, so muster-tui detects them from `muster --help`
+(`rollout`/`promote`, `env` + `flag` lines). Checked against muster main
+(`docs/ENGINE-API.md` "Rollout object", "rollout status --json", "Rollout
+events", "promote/abort --json", "env and flags") on 2026-11-28.
+
+| What | muster-tui uses |
+|---|---|
+| `status --json` `version`/`image`/`revision`/`strategy`/`rollout` (closes #7) | service list, service detail, dashboard rollouts |
+| `history --json` `version`/`image`/`strategy`, actions promote/abort | history columns, Recent activity, last good version |
+| `rollout status [svc] --json` / `--watch --json` | rollout screen; `w` watch with animated traffic bar |
+| `promote <svc> --json [--full]`, `abort <svc> --json` | `p` / `a` on the card, palette "Promote / Abort rollout <svc>" |
+| deploy `rollout_step` `traffic_shift` `analysis` `promoted` `aborted`, `done` `paused`, summary `paused` | deploy steps, traffic in the log, paused = success with p/w |
+| `env list|diff|history|check --json`, `flag list --json`, `flag toggle` | Env & flags screen |
+
+Still missing for these screens:
+
+* **Step weights.** The rollout object has `step`/`total_steps` and
+  `next_gate.next_weight`, but not the list of step weights (e.g. `[25, 50,
+  75, 100]`). The promote picker can only offer "next step" and "full"; with
+  the list it could offer each `--to N` and label the step dots. Wanted:
+  `"steps": [{"weight": 25, "pause": "manual"}, …]` on the rollout object.
+* **Environments.** No `muster env envs --json`; the TUI lists environments
+  the way `_env_list_envs` does (schema `environments` ∪ `.muster/env/*`
+  files). Wanted: `{"default":"local","envs":[{"name","has_secrets","can_decrypt"}]}`
+  so the switcher can mark envs this machine can't decrypt.
+* **`flag toggle` / `flag set` have no `--json`.** The TUI reads the exit code
+  and shows the text. Wanted: `{"name","env","before","after","source"}`.
+* **Watch ends silently.** `rollout status --watch --json` just stops when no
+  rollout is in progress; a final `{"event":"rollout_state",…,"rollout":{"state":"idle",…}}`
+  (or `{"event":"end","reason":"complete|aborted"}`) would say how it ended
+  without another `rollout status` call.
+* **Analysis while watching.** `rollout_state` carries `last_analysis` but
+  not the consecutive-failure count (`analysis` events have it), so the card
+  can't say "1 of 2 failures allowed" outside promote/deploy.
+* **Remote and non-k8s versions.** `image`/`revision` need a local kubectl;
+  remote k8s services and compose/docker stacks only have the history
+  version. A per-service image for docker/compose (`docker inspect` of the
+  running container) would fill the column.
+* **Env keys: required.** `env list --json` marks unset required keys with
+  `"source":"(not set)"`, but a set key doesn't say whether it's required or
+  where the schema allows it; `"required": true|["staging"]` would let the
+  table mark them.
+* **Env gate.** `env`/`flag` aren't behind `MUSTER_TOKEN` yet (Phase 2); the
+  TUI already passes its token, so nothing changes for it when they are.
 
 The sections below are the original requests, kept for the items that are
 still open.

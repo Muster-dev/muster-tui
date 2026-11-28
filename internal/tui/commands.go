@@ -193,6 +193,82 @@ func (m *Model) run(p prompt.Parsed) tea.Cmd {
 			return nil
 		}
 		return m.restart(svc)
+	case "rollout":
+		if c := firstCmd(m.needProject(), m.needEngine()); c != nil {
+			return c
+		}
+		if len(p.Args) > 0 {
+			return m.open(newRolloutScreen(e, p.Args[0], nil))
+		}
+		if r := e.State.Rollouts(); len(r) == 1 {
+			return m.open(newRolloutScreen(e, r[0], nil))
+		}
+		return m.open(newRolloutScreen(e, "", nil))
+	case "promote", "abort rollout":
+		if c := firstCmd(m.needProject(), m.needEngine()); c != nil {
+			return c
+		}
+		svc := ""
+		if len(p.Args) > 0 {
+			svc = p.Args[0]
+		} else if r := e.State.Rollouts(); len(r) == 1 {
+			svc = r[0]
+		} else if s, ok := m.activeScreen().(*rolloutScreen); ok && s.cur() != "" {
+			svc = s.cur()
+		} else if s, ok := m.activeScreen().(*serviceScreen); ok {
+			svc = s.svc
+		} else {
+			return m.openPalette(p.Cmd.Name + " ")
+		}
+		if p.Cmd.Name == "promote" {
+			if p.Has("--full") {
+				if c := needRollouts(e, "promote"); c != nil {
+					return c
+				}
+				return func() tea.Msg {
+					return rolloutRunMsg{svc: svc, action: rolloutAction{kind: "promote", opt: engine.PromoteOptions{Full: true}}}
+				}
+			}
+			return promoteFlow(e, svc)
+		}
+		return abortFlow(e, svc)
+	case "env", "flags":
+		if c := firstCmd(m.needProject(), m.needEngine()); c != nil {
+			return c
+		}
+		tab := envTabKeys
+		if p.Cmd.Name == "flags" {
+			tab = envTabFlags
+		}
+		envName := ""
+		if len(p.Args) > 0 {
+			envName = p.Args[0]
+		}
+		if s, ok := m.screens["env"].(*envScreen); ok {
+			s.tab = tab
+			if envName != "" {
+				s.setEnv(envName)
+			}
+			return tea.Batch(m.open(s), s.loadTab())
+		}
+		return m.open(newEnvScreen(e, tab, envName))
+	case "flag toggle":
+		if c := firstCmd(m.needProject(), m.needEngine(), needEnvFlags(e, "flag toggle")); c != nil {
+			return c
+		}
+		if len(p.Args) == 0 {
+			return m.openPalette("flag toggle ")
+		}
+		f := p.Args
+		envName := ""
+		if len(f) > 1 {
+			envName = f[1]
+		} else if s, ok := m.screens["env"].(*envScreen); ok {
+			envName = s.name
+		} else if fl := e.State.Flags; fl != nil {
+			envName = fl.Env
+		}
+		return toggleFlagFlow(e, f[0], envName, false)
 	case "explain":
 		if c := firstCmd(m.needProject(), m.needEngine(), m.needV07("explain")); c != nil {
 			return c

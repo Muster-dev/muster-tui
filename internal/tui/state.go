@@ -85,6 +85,8 @@ type SvcState struct {
 	CheckedAt  time.Time
 	Deploying  bool
 	LastDeploy *engine.HistoryEvent
+	// LastOK is the newest successful deploy, rollback or promote.
+	LastOK *engine.HistoryEvent
 	// NeverDeployed is true once history has loaded and has no deploy or
 	// rollback for this service.
 	NeverDeployed bool
@@ -96,6 +98,32 @@ type SvcState struct {
 	LockedBy *engine.Lock // a deploy of this service is running somewhere
 	Replicas *engine.Replicas
 	CLILast  *engine.LastDeploy
+
+	// From status --json on muster ≥ 0.8 (zero otherwise): what it runs,
+	// and the rollout in progress (nil when idle).
+	Version  string
+	Image    string
+	Revision int
+	Strategy string
+	Rollout  *engine.Rollout
+	// RolloutAt is when Rollout was last read (elapsed and timers count
+	// on from there).
+	RolloutAt time.Time
+	// Idle is the last `rollout status` answer while nothing is rolling
+	// out (versions per track).
+	Idle *engine.Rollout
+}
+
+// Running is the version to show for a service: what status --json says it
+// runs, else the last successful deploy's version/image/commit.
+func (ss *SvcState) Running() string {
+	if ss.Version != "" {
+		return ss.Version
+	}
+	if ev := ss.LastOK; ev != nil {
+		return firstNonEmpty(ev.Version, imageTag(ev.Image), shortSHA(ev.Commit))
+	}
+	return ""
 }
 
 // Shown is the health to display. A failing check on a service that has
@@ -145,6 +173,8 @@ type State struct {
 	Caps engine.Caps
 	// DeployLock: a project-wide deploy/rollback holds the lock (≥ 0.7).
 	DeployLock *engine.Lock
+	// Flags is the last `flag list --json` (palette "Toggle flag …").
+	Flags *engine.FlagList
 	// AssistantUnavailable is set when `muster ask` said we're not signed
 	// in or it's turned off, so "Explain with AI" stays hidden.
 	AssistantUnavailable string
@@ -260,6 +290,24 @@ type (
 		out string
 		err error
 	}
+	rootHelpMsg struct {
+		out string
+		err error
+	}
+	// rolloutStatusMsg is `rollout status --json`.
+	rolloutStatusMsg struct {
+		r   engine.RolloutStatusResult
+		err error
+	}
+	// rolloutUpdateMsg is one rollout_state line of a watch stream.
+	rolloutUpdateMsg struct {
+		svc string
+		ro  *engine.Rollout
+	}
+	flagsMsg struct {
+		fl  engine.FlagList
+		err error
+	}
 	versionMsg struct {
 		out string
 		err error
@@ -301,6 +349,8 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 			st.Health, st.Detail, st.CheckedAt = h, v.Detail, now
 			st.Stack, st.Target, st.Remote = v.Stack, v.Target, v.Remote
 			st.LockedBy, st.Replicas, st.CLILast = v.LockedBy, v.Replicas, v.LastDeploy
+			st.Version, st.Image, st.Revision, st.Strategy = v.Version, v.Image, int(v.Revision), v.Strategy
+			st.Rollout, st.RolloutAt = v.Rollout, now
 		}
 		s.DeployLock = m.r.DeployLock
 	case historyMsg:
@@ -315,16 +365,21 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 			s.History = m.evs
 		}
 		for _, st := range s.Services {
-			st.LastDeploy = nil
+			st.LastDeploy, st.LastOK = nil, nil
 			st.NeverDeployed = true
 		}
 		for i := range s.History {
 			ev := s.History[i]
+			st, ok := s.Services[ev.Service]
+			if !ok {
+				continue
+			}
 			if ev.Action == "deploy" || ev.Action == "rollback" {
-				if st, ok := s.Services[ev.Service]; ok {
-					st.LastDeploy = &s.History[i]
-					st.NeverDeployed = false
-				}
+				st.LastDeploy = &s.History[i]
+				st.NeverDeployed = false
+			}
+			if ev.OK() && (ev.Action == "deploy" || ev.Action == "rollback" || ev.Action == "promote") {
+				st.LastOK = &s.History[i]
 			}
 		}
 	case dockerSummaryMsg:
@@ -363,6 +418,7 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 			c := engine.CapsFor(m.out)
 			c.FleetHelpKnown, c.FleetTestJSON, c.FleetLogs, c.FleetRestart = s.Caps.FleetHelpKnown, s.Caps.FleetTestJSON, s.Caps.FleetLogs, s.Caps.FleetRestart
 			c.AskHelpKnown, c.AskServer = s.Caps.AskHelpKnown, s.Caps.AskServer
+			c.RootHelpKnown, c.Rollouts, c.EnvFlags = s.Caps.RootHelpKnown, s.Caps.Rollouts, s.Caps.EnvFlags
 			s.Caps = c
 		}
 	case fleetHelpMsg:
@@ -372,6 +428,23 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 	case askHelpMsg:
 		if m.err == nil {
 			s.Caps = s.Caps.WithAskHelp(m.out)
+		}
+	case rootHelpMsg:
+		if m.err == nil {
+			s.Caps = s.Caps.WithRootHelp(m.out)
+		}
+	case rolloutStatusMsg:
+		if m.err == nil {
+			for k, ro := range m.r.Services {
+				s.setRollout(k, &ro, now)
+			}
+		}
+	case rolloutUpdateMsg:
+		s.setRollout(m.svc, m.ro, now)
+	case flagsMsg:
+		if m.err == nil {
+			fl := m.fl
+			s.Flags = &fl
 		}
 	case hooksMsg:
 		if m.err == nil {
@@ -383,6 +456,54 @@ func (s *State) apply(msg tea.Msg, now time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// setRollout records a rollout object (in progress or idle) for svc.
+func (s *State) setRollout(svc string, ro *engine.Rollout, now time.Time) {
+	if s.Project != nil && !s.Project.HasService(svc) {
+		return
+	}
+	st := s.Svc(svc)
+	if ro == nil {
+		st.Rollout = nil
+		return
+	}
+	r := *ro
+	if r.InProgress() {
+		st.Rollout, st.RolloutAt = &r, now
+		return
+	}
+	st.Rollout, st.Idle = nil, &r
+	if st.Strategy == "" {
+		st.Strategy = r.Strategy
+	}
+	if v := r.Stable(); v != nil && st.Version == "" {
+		st.Version, st.Image, st.Revision = v.Version, v.Image, int(v.Revision)
+	}
+}
+
+// Rollouts lists the services with a rollout in progress (rolling
+// updates included), in deploy order.
+func (s *State) Rollouts() []string {
+	var out []string
+	for _, k := range s.ServiceKeys() {
+		if s.Svc(k).Rollout.InProgress() {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Promotable lists the services with a blue-green or canary rollout waiting
+// or running.
+func (s *State) Promotable() []string {
+	var out []string
+	for _, k := range s.ServiceKeys() {
+		if s.Svc(k).Rollout.Promotable() {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // hookChangesFrom turns `hooks status --json` into the pending changes the
@@ -573,6 +694,33 @@ func (e *Env) loadAskHelp() tea.Cmd {
 	_, cmd := e.Tasks.Run("checking muster version", "", false, func(ctx context.Context) tea.Msg {
 		out, err := proc.Output(eng.Command(ctx, "ask", "--help"))
 		return askHelpMsg{string(out), err}
+	})
+	return cmd
+}
+
+// loadRootHelp reads `muster --help` to see whether the CLI has rollouts
+// and env/flags (they shipped before a version bump). Local and quick.
+func (e *Env) loadRootHelp() tea.Cmd {
+	eng := e.Engine
+	if eng == nil {
+		return nil
+	}
+	_, cmd := e.Tasks.Run("checking muster version", "", false, func(ctx context.Context) tea.Msg {
+		out, err := proc.Output(eng.Command(ctx, "--help"))
+		return rootHelpMsg{string(out), err}
+	})
+	return cmd
+}
+
+// loadFlags reads the default environment's flags for the palette.
+func (e *Env) loadFlags() tea.Cmd {
+	eng := e.Eng()
+	if eng == nil || e.State.Project == nil || !e.State.Caps.EnvFlags || len(engine.Environments(e.State.Project.Dir)) == 0 {
+		return nil
+	}
+	_, cmd := e.Tasks.Run("reading flags", "", false, func(ctx context.Context) tea.Msg {
+		fl, err := eng.FlagList(ctx, "")
+		return flagsMsg{fl, err}
 	})
 	return cmd
 }
