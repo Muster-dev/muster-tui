@@ -71,11 +71,11 @@ func TestAskServerSessionCommandLine(t *testing.T) {
 	f := startFlowModel(t, m, 120, 34)
 	f.send(askServerMsg{server: "prod-1"}).
 		wait("Servers › prod-1 › Assistant", "Send redacted status, logs and history from server prod-1", "servers.json")
-	f.key("y").wait("What do you want to know about prod-1?")
+	f.key("y").wait("Ask about prod-1", "Is everything healthy?")
 	f.send(keys("is everything healthy?")...)
 	f.key("enter").wait("Run this on prod-1?")
 	f.key("n").wait("Ask a follow-up")
-	f.key("enter").wait("new question")
+	f.key("enter").wait("ask again", "session ended")
 	fm, _ := f.end()
 	argv, _ := os.ReadFile(log)
 	if !strings.Contains(string(argv), "ask --json --server prod-1 --yes -- is everything healthy?") {

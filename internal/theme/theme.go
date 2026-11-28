@@ -52,6 +52,8 @@ var (
 	Key       = lipgloss.NewStyle().Foreground(Accent)
 	Code      = lipgloss.NewStyle().Foreground(Accent)
 	Highlight = lipgloss.NewStyle().Reverse(true)
+	// Thought is the assistant's thinking notes: quieter than answers.
+	Thought = lipgloss.NewStyle().Foreground(Muted).Italic(true)
 )
 
 // Glyphs. Shapes differ per state so meaning never depends on colour alone.

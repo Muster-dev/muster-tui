@@ -335,11 +335,11 @@ func TestAskConsentStreamApproveFollowUp(t *testing.T) {
 	m := signedIn(New(deps07(t, "consent", "FAKE_STDIN_LOG="+stdin, "FAKE_LOG="+log)))
 	f := startFlowModel(t, m, 120, 34)
 	f.send(runLineMsg{"ask why did api fail?"}).wait("Send redacted logs and config from acme-store", "y send redacted data")
-	f.key("y").wait("free plan · 4 sessions left", "Let me check the current status first.", "Checking service status", "the database password is wrong", "Roll back api to the previous version", "Run this?")
-	f.key("y").wait("Approved: Roll back api", "Rolling back api", "Rolled back api", "Ask a follow-up")
+	f.key("y").wait("free plan · 4 sessions left", "Let me check the current status first.", "Checked service status", "the database password is wrong", "Roll back api to the previous version", "Run this?")
+	f.key("y").wait("Rolled back api · approved", "Fix DB_PASSWORD", "Ask a follow-up")
 	f.send(keys("and web?")...)
 	f.key("enter").wait("You asked a follow-up")
-	f.key("enter").wait("new question")
+	f.key("enter").wait("ask again")
 	m, view := f.end()
 	in, _ := os.ReadFile(stdin)
 	if string(in) != "{\"approve\":\"tu_2\"}\n{\"message\":\"and web?\"}\n{\"end\":true}\n" {
@@ -368,7 +368,7 @@ func TestAskDeclineAndConsentRefused(t *testing.T) {
 	m = New(deps07(t, "", "FAKE_STDIN_LOG="+stdin))
 	f := startFlowModel(t, m, 120, 34)
 	f.send(runLineMsg{"ask why?"}).wait("Run this?")
-	f.key("n").wait("Declined: Roll back api", "not rolling back")
+	f.key("n").wait("Declined · Roll back api", "not rolling back")
 	f.key("esc")
 	f.end()
 	if in, _ := os.ReadFile(stdin); !strings.HasPrefix(string(in), "{\"decline\":\"tu_2\"}\n") {

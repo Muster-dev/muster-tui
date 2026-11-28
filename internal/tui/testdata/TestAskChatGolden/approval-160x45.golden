@@ -1,0 +1,45 @@
+ muster  ›  Servers › byricky › Assistant
+
+                        │
+                        │  is web ok?
+                        │
+
+                           ◇ Checking service health
+                           ✓ Checked byricky status ▸
+                           ◇ Reading recent web logs
+                           ✓ Read web logs · 40 lines ▸
+
+                           What's wrong
+
+                           web is unhealthy: every few seconds GET /api/orders returns 502 because web can't reach api:8080. The api
+                           container itself is healthy, so this looks like a stale upstream address cached by web after the last deploy
+                           rotated the api container.
+
+                           • api: healthy (HTTP check passing)
+                           • redis: healthy
+                           • web: failing its health check since the deploy at 09:02
+
+                           A restart of web should make it resolve the new api address:
+
+                             muster restart web
+
+                           If it keeps failing after the restart, check UPSTREAM_API_URL in web's environment.
+
+                           │
+                           │  ! Run this on byricky?
+                           │  Restart web on byricky
+                           │
+                           │  $ muster restart web
+                           │  on server byricky
+                           │
+                           │  [y Approve]   n Decline
+                           │
+
+
+
+                        │
+                        │  › Answer the request above — y approve · n decline
+                        │
+                        │  Assistant                                                             pro plan · 37 sessions left · byricky
+                        │
+ acme-store  ⎇ main  ● Fleet Cloud                                                               y approve · n decline · pgup scroll    ? help  ctrl+k commands
