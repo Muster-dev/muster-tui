@@ -259,6 +259,7 @@ type AskOptions struct {
 	Question string
 	Consent  bool     // pass --yes (the user agreed to send redacted data)
 	ReadOnly bool     // --read-only: every action tool is declined
+	Server   string   // --server <name>: ask about a fleet server (remote mode)
 	Env      []string // e.g. MUSTER_ASK_FAILURE_SERVICE=api
 }
 
@@ -270,9 +271,13 @@ type AskSession struct {
 	wait  func() error
 }
 
-// Ask starts `muster ask --json [--yes] [--read-only] -- <question>`.
-func (e *Engine) Ask(ctx context.Context, opt AskOptions) (*AskSession, error) {
+// AskArgs is the argv after "muster" for a session:
+// ask --json [--server <name>] [--yes] [--read-only] [-- <question>].
+func AskArgs(opt AskOptions) []string {
 	args := []string{"ask", "--json"}
+	if opt.Server != "" {
+		args = append(args, "--server", opt.Server)
+	}
 	if opt.Consent {
 		args = append(args, "--yes")
 	}
@@ -282,7 +287,12 @@ func (e *Engine) Ask(ctx context.Context, opt AskOptions) (*AskSession, error) {
 	if opt.Question != "" {
 		args = append(args, "--", opt.Question)
 	}
-	cmd := e.Command(ctx, args...)
+	return args
+}
+
+// Ask starts `muster <AskArgs>` and streams its events.
+func (e *Engine) Ask(ctx context.Context, opt AskOptions) (*AskSession, error) {
+	cmd := e.Command(ctx, AskArgs(opt)...)
 	cmd.Env = append(cmd.Env, opt.Env...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
