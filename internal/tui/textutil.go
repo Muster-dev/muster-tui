@@ -205,5 +205,22 @@ func button(label string, selected bool) string {
 	return " " + theme.Base.Render(label) + " "
 }
 
+// dangerButton is button for a destructive choice (red).
+func dangerButton(label string, selected bool) string {
+	if selected {
+		return theme.Err.Reverse(true).Render("[" + label + "]")
+	}
+	return " " + theme.Err.Render(label) + " "
+}
+
+// flattenLines splits any multi-line entries so each element is one row.
+func flattenLines(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, strings.Split(l, "\n")...)
+	}
+	return out
+}
+
 // stripANSI removes colours and other escape sequences.
 func stripANSI(s string) string { return ansi.Strip(s) }

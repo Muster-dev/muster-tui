@@ -4,7 +4,7 @@
         Service  Health        Last deploy           Version
     ▸ ● redis    healthy       deployed 21h ago      —
       ● api      healthy       deployed 20m ago      4f2a9c1
-      ✕ web      unhealthy     failed 47m ago        4f2a9c1
+      ✕ web      unhealthy     failed 47m ago        9d1c2aa
       ○ worker   check off     never deployed        —
 
     Recent activity
@@ -22,12 +22,12 @@
                         Explain last failure            Why the last deploy failed, and …
                         Doctor                          Diagnose this project
                         History                         Deploys and rollbacks over time
+                        Rollout status                  Versions, traffic share, step an…
+                        Env                             Config and secrets per environme…
+                        Flags                           Feature flags per environment
                         Settings                        Project and global settings
                         Servers                         Every server and how it's doing
                         Add server                      Connect a new server over SSH or…
-                        Ask assistant                   Ask the Muster Assistant (Fleet …
-                        Docker                          Containers, images and disk on t…
-                        Help                            Keys, mouse and commands                 ?
 
                       ↑↓ move · enter run · tab complete · esc close
 

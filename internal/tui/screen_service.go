@@ -22,8 +22,23 @@ func (s *serviceScreen) Title() string                    { return s.svc }
 func (s *serviceScreen) Init() tea.Cmd                    { return nil }
 func (s *serviceScreen) Update(tea.Msg) (Screen, tea.Cmd) { return s, nil }
 
+// rolling reports a blue-green/canary rollout in progress (p/a/w act on it).
+func (s *serviceScreen) rolling() bool { return s.env.State.Svc(s.svc).Rollout.Promotable() }
+
 func (s *serviceScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
+	if s.rolling() {
+		switch k.String() {
+		case "p":
+			return s, promoteFlow(s.env, s.svc), true
+		case "a":
+			return s, abortFlow(s.env, s.svc), true
+		case "w":
+			return s, func() tea.Msg { return rolloutRunMsg{svc: s.svc, action: rolloutAction{kind: "watch"}} }, true
+		}
+	}
 	switch k.String() {
+	case "o":
+		return s, runLine("rollout " + s.svc), true
 	case "d":
 		return s, runLine("deploy " + s.svc), true
 	case "p":
@@ -62,8 +77,24 @@ func (s *serviceScreen) View(w, h int) string {
 	if cfg.Name != "" && cfg.Name != s.svc {
 		add(theme.Dim.Render(cfg.Name), "")
 	}
+	// A rollout in progress comes first, as a raised card.
+	if ro := ss.Rollout; ro.InProgress() {
+		cw := min(w, 88)
+		compact := h < 36
+		c := rolloutCard{ro: ro, at: ss.RolloutAt, now: now, spin: s.env.Spin(), share: -1, compact: compact, hints: s.env.hints}
+		padY := 1
+		if compact {
+			padY = 0
+		}
+		add(s.env.mark("svc:rollout", strings.Join(panel(c.lines(cw-6), cw, 3, padY), "\n")))
+		lines = flattenLines(lines)
+		add("")
+	}
 
 	kv := func(k, v string) { add(theme.Dim.Render(fit(k, 14)) + v) }
+	if v := idleVersion(ss); v != "" && !ss.Rollout.InProgress() {
+		kv("Version", v)
+	}
 	kv("Stack", firstNonEmpty(ss.Stack, p.Stack(s.svc), "unknown"))
 	if ss.LockedBy != nil {
 		l := ss.LockedBy
@@ -192,10 +223,27 @@ func (s *serviceScreen) Status() string {
 
 func (s *serviceScreen) Hint() string { return "" }
 
+func (s *serviceScreen) Click(id string, double bool) (Screen, tea.Cmd, bool) {
+	if id == "svc:rollout" {
+		return s, runLine("rollout " + s.svc), true
+	}
+	return s, nil, false
+}
+
 func (s *serviceScreen) Footer() []KeyHelp {
+	if s.rolling() {
+		return []KeyHelp{{"p", "promote"}, {"a", "abort"}, {"w", "watch"}, {"l", "logs"}, {"d", "deploy"}}
+	}
+	if s.env.State.Svc(s.svc).Rollout.InProgress() {
+		return []KeyHelp{{"o", "rollout"}, {"l", "logs"}, {"d", "deploy"}, {"r", "restart"}, {"s", "settings"}}
+	}
 	return []KeyHelp{{"d", "deploy"}, {"l", "logs"}, {"r", "restart"}, {"b", "rollback"}, {"s", "settings"}}
 }
 
 func (s *serviceScreen) Keys() []KeyHelp {
-	return []KeyHelp{{"d", "deploy"}, {"p", "dry run"}, {"l", "logs"}, {"b", "rollback"}, {"r", "restart"}, {"e", "edit deploy hook"}, {"h", "edit health hook"}, {"s", "settings"}, {"H", "history"}}
+	if s.rolling() {
+		return []KeyHelp{{"p", "promote the rollout"}, {"a", "abort the rollout"}, {"w", "watch the rollout live"}, {"o", "open the rollout"}, {"d", "deploy"}, {"l", "logs"},
+			{"b", "rollback"}, {"r", "restart"}, {"s", "settings"}, {"H", "history"}}
+	}
+	return []KeyHelp{{"d", "deploy"}, {"p", "dry run"}, {"o", "rollout and versions"}, {"l", "logs"}, {"b", "rollback"}, {"r", "restart"}, {"e", "edit deploy hook"}, {"h", "edit health hook"}, {"s", "settings"}, {"H", "history"}}
 }

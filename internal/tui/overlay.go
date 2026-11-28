@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Muster-dev/muster-tui/internal/engine"
 	"github.com/Muster-dev/muster-tui/internal/prompt"
 	"github.com/Muster-dev/muster-tui/internal/theme"
 	tea "github.com/charmbracelet/bubbletea"
@@ -71,14 +72,22 @@ func (c *confirm) Click(id string) (overlay, tea.Cmd) {
 }
 
 func (c *confirm) lines(w int) []string {
-	lines := []string{theme.Title.Render(c.msg.title), ""}
+	title := theme.Title.Render(c.msg.title)
+	if c.msg.danger {
+		title = theme.Err.Render(c.msg.title)
+	}
+	lines := []string{title, ""}
 	for _, b := range c.msg.body {
 		for _, l := range wrap(b, w) {
 			lines = append(lines, theme.Dim.Render(l))
 		}
 	}
 	yes := firstNonEmpty(c.msg.yes, "Confirm")
-	return append(lines, "", c.env.mark("ov:yes", button(yes, c.yes))+"  "+c.env.mark("ov:no", button("Cancel", !c.yes)))
+	yb := button(yes, c.yes)
+	if c.msg.danger {
+		yb = dangerButton(yes, c.yes)
+	}
+	return append(lines, "", c.env.mark("ov:yes", yb)+"  "+c.env.mark("ov:no", button("Cancel", !c.yes)))
 }
 
 func (c *confirm) Size(bw, bh int) (int, int) {
@@ -168,6 +177,9 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 		{"Explain last failure", "Why the last deploy failed, and the fix", "explain", "", false, true},
 		{"Doctor", "Diagnose this project", "doctor", "", false, true},
 		{"History", "Deploys and rollbacks over time", "history", "", false, true},
+		{"Rollout status", "Versions, traffic share, step and next gate", "rollout", "", false, true},
+		{"Env", "Config and secrets per environment (secrets masked)", "env", "", false, true},
+		{"Flags", "Feature flags per environment", "flags", "", false, true},
 		{"Settings", "Project and global settings", "settings", "", false, false},
 		{"Set up this folder", "Scan it and create muster.json", "setup", "", false, false},
 		{"Servers", "Every server and how it's doing", "servers", "", false, false},
@@ -183,9 +195,13 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 	} else {
 		acts = append(acts, act{"Sign in to Fleet Cloud", "Opens your browser", "cloud login", "", false, false})
 	}
+	caps := st.Caps
 	for _, a := range acts {
 		if a.project && !proj {
 			continue
+		}
+		if caps.RootHelpKnown && ((a.line == "rollout" && !caps.Rollouts) || ((a.line == "env" || a.line == "flags") && !caps.EnvFlags)) {
+			a.desc = "needs muster " + engine.RolloutsVersion + " — run muster update"
 		}
 		if a.line == "setup" && proj {
 			continue
@@ -206,6 +222,13 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 		add(paletteItem{group: "Servers", label: "Go to " + mc.Name, desc: desc, line: "server " + mc.Name})
 	}
 	if proj {
+		// Rollouts waiting on you come first.
+		for _, k := range st.Promotable() {
+			ro := st.Svc(k).Rollout
+			state := strategyLabel(ro.Strategy) + " · " + rolloutStateText(ro)
+			add(paletteItem{group: "Rollouts", label: "Promote " + k, desc: state, cmd: promoteFlow(env, k)})
+			add(paletteItem{group: "Rollouts", label: "Abort rollout " + k, desc: "all traffic back to the stable version", cmd: abortFlow(env, k)})
+		}
 		for _, k := range st.ServiceKeys() {
 			add(paletteItem{group: "Services", label: "Open " + k, desc: "health, config and recent deploys", line: "open " + k})
 		}
@@ -251,6 +274,23 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 		}
 	}
 
+	// Flags (once read): "Toggle flag new_checkout".
+	if proj {
+		if fl := st.Flags; fl != nil {
+			for _, f := range flagNames(fl) {
+				on, ok := f.Bool()
+				if !ok {
+					continue
+				}
+				now := "off → on"
+				if on {
+					now = "on → off"
+				}
+				add(paletteItem{group: "Flags", label: "Toggle flag " + f.Name, desc: now + " in " + fl.Env, cmd: toggleFlagFlow(env, f.Name, fl.Env, false)})
+			}
+		}
+	}
+
 	// Every other command, as typed.
 	for _, c := range prompt.Commands {
 		if c.Hidden || seen[c.Name] || (!proj && projectOnly[c.Name]) {
@@ -273,11 +313,12 @@ var projectOnly = map[string]bool{
 	"deploy": true, "dry-run": true, "rollback": true, "restart": true, "logs": true,
 	"status": true, "open": true, "history": true, "explain": true, "ask": true,
 	"doctor": true, "approve": true, "edit": true, "cleanup": true,
+	"rollout": true, "promote": true, "abort rollout": true, "env": true, "flags": true, "flag toggle": true,
 }
 
 // searchOnly groups appear only once you type.
 func searchOnly(group string) bool {
-	return group == "Server actions" || group == "Service actions" || group == "Commands"
+	return group == "Server actions" || group == "Service actions" || group == "Commands" || group == "Flags"
 }
 
 func replayable(k string) bool {

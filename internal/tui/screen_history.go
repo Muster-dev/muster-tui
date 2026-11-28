@@ -14,7 +14,7 @@ type historyScreen struct {
 	env       *Env
 	svcFilter string
 	status    int // 0 all, 1 ok, 2 failed
-	action    int // 0 all, 1 deploy, 2 rollback
+	action    int // 0 all, 1 deploy, 2 rollback, 3 promote/abort
 	sel       int
 	taskID    int
 	loading   bool
@@ -65,7 +65,8 @@ func (s *historyScreen) rows() []engine.HistoryEvent {
 		if s.status == 1 && !ev.OK() || s.status == 2 && ev.OK() {
 			continue
 		}
-		if s.action == 1 && ev.Action != "deploy" || s.action == 2 && ev.Action != "rollback" {
+		if s.action == 1 && ev.Action != "deploy" || s.action == 2 && ev.Action != "rollback" ||
+			s.action == 3 && ev.Action != "promote" && ev.Action != "abort" {
 			continue
 		}
 		out = append(out, ev)
@@ -92,7 +93,7 @@ func (s *historyScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		s.status = (s.status + 1) % 3
 		s.sel = 0
 	case "a":
-		s.action = (s.action + 1) % 3
+		s.action = (s.action + 1) % 4
 		s.sel = 0
 	case "c":
 		s.svcFilter, s.status, s.action, s.sel = "", 0, 0, 0
@@ -131,7 +132,25 @@ func (s *historyScreen) View(w, h int) string {
 		return block(lines, w, h)
 	}
 	svcW := clamp(w/6, 8, 18)
-	lines = append(lines, theme.Dim.Render("  "+fit("When", 14)+fit("Service", svcW)+fit("Action", 10)+fit("Result", 12)+"Commit"))
+	// Versions and strategies come from muster ≥ 0.8; older history has
+	// only commits.
+	hasVer, hasStrat := false, false
+	for _, ev := range rows {
+		hasVer = hasVer || ev.Version != "" || ev.Image != ""
+		hasStrat = hasStrat || ev.Strategy != ""
+	}
+	verW := clamp(w-2-14-svcW-10-12-2, 8, 26)
+	head := "  " + fit("When", 14) + fit("Service", svcW) + fit("Action", 10) + fit("Result", 12)
+	if hasVer {
+		head += fit("Version", verW+2)
+		if hasStrat && w >= 100 {
+			head += fit("Strategy", 16)
+		}
+		head += "Commit"
+	} else {
+		head += "Commit"
+	}
+	lines = append(lines, theme.Dim.Render(head))
 	avail := h - len(lines)
 	start := clamp(s.sel-avail+1, 0, max(len(rows)-avail, 0))
 	for i := start; i < len(rows) && i < start+avail; i++ {
@@ -148,7 +167,25 @@ func (s *historyScreen) View(w, h int) string {
 		if i == s.sel {
 			cur = theme.AccentFg.Render(theme.GlyphCursor)
 		}
-		lines = append(lines, trunc(cur+" "+fit(when, 14)+fit(ev.Service, svcW)+fit(ev.Action, 10)+fit(res, 12)+theme.Dim.Render(shortSHA(ev.Commit)), w))
+		action := ev.Action
+		switch action {
+		case "promote":
+			action = theme.AccentFg.Render(action)
+		case "abort":
+			action = theme.Warning.Render(action)
+		}
+		row := cur + " " + fit(when, 14) + fit(ev.Service, svcW) + fit(action, 10) + fit(res, 12)
+		if hasVer {
+			row += fit(versionLabel(ev.Version, ev.Image, "", verW), verW+2)
+			if hasStrat && w >= 100 {
+				st := ""
+				if ev.Strategy != "" {
+					st = strategyLabel(ev.Strategy)
+				}
+				row += fit(theme.Dim.Render(st), 16)
+			}
+		}
+		lines = append(lines, trunc(row+theme.Dim.Render(shortSHA(ev.Commit)), w))
 	}
 	return block(lines, w, h)
 }
@@ -159,7 +196,7 @@ func (s *historyScreen) Status() string {
 	if s.svcFilter != "" {
 		f = append(f, "service "+s.svcFilter)
 	}
-	for _, x := range []string{[]string{"", "ok only", "failures only"}[s.status], []string{"", "deploys", "rollbacks"}[s.action]} {
+	for _, x := range []string{[]string{"", "ok only", "failures only"}[s.status], []string{"", "deploys", "rollbacks", "promotes & aborts"}[s.action]} {
 		if x != "" {
 			f = append(f, x)
 		}

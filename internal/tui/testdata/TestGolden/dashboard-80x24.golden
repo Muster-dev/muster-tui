@@ -4,7 +4,7 @@
      Service  Health        Last deploy           Version
  ▸ ● redis    healthy       deployed 21h ago      —
    ● api      healthy       deployed 20m ago      4f2a9c1
-   ✕ web      unhealthy     failed 47m ago        4f2a9c1
+   ✕ web      unhealthy     failed 47m ago        9d1c2aa
    ○ worker   check off     never deployed        —
 
  Recent activity

@@ -1,0 +1,24 @@
+ muster  ›  api › Rollout                        3 healthy   acme-store  ⎇ main
+
+
+    Canary · paused at 25%                                             3m05s
+      ● Stable   v1.4.1    api:v1.4.1                        4/4 pods    80%
+      ● Canary   v1.4.2    api:v1.4.2                        1/1 pods    20%
+      Traffic  ███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+                            ▲ target 25% · serving 20% (1 of 5 pods)
+      Step     ●─○─○─○  1 of 4
+      Next     p promote to 50%
+
+
+
+
+
+
+
+
+
+
+
+
+
+                   p promote · a abort · w watch · r refresh    ctrl+k commands

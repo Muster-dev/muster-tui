@@ -1,0 +1,24 @@
+ muster  ›  api                   ● healthy since just now   acme-store  ⎇ main
+
+ API Server
+
+ Version       v1.4.1  api:v1.4.1 · rev 13 · Canary
+ Stack         k8s
+ Last deploy   ok 2026-11-26 13:56:55 · 4f2a9c1
+ Replicas      4/4 ready
+ Health check  http :8080 /health  timeout 10s
+ Credentials   session
+ Git pull      origin/main
+ Remote        local
+ Hooks         deploy · health
+
+ Recent deploys
+   13:56   api        deploy    ✓ ok        v1.4.2
+   13:20   api        abort     ✓ ok        v1.4.2-rc1
+   12:41   api        promote   ✓ ok        v1.4.1
+   12:30   api        deploy    ✓ ok        v1.4.1
+
+
+
+
+     d deploy · l logs · r restart · b rollback · s settings    ctrl+k commands

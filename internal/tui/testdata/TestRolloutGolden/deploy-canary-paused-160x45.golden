@@ -1,0 +1,45 @@
+ muster  ›  Deploy                                                                                                                                          0ms
+
+
+
+
+
+
+
+
+
+
+
+
+                                              ‖ Rollout started in 0ms — api is waiting for promote
+                                              started 14:00
+
+                                               ✓ api  API Server                            paused at 25%  0ms
+                                                   █████░░░░░░░░░░░░░░░░░░░ 20% v1.4.2   ●─○─○─○
+
+                                              p promote api  ·  w watch rollout  ·  enter back  ·  ctrl+o full log
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ acme-store  ⎇ main                                                   p promote · w watch rollout · enter/esc back · ctrl+o full log    ? help  ctrl+k commands

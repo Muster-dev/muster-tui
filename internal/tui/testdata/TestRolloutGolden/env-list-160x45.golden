@@ -1,0 +1,45 @@
+ muster  ›  Env & flags                                                                                                                                 staging
+
+                        Environment   local  [staging]  production
+                        [Keys]  Flags   Diff   History   Check
+                        ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                          Key                       Type      Source              Value
+                        ▸ API_URL                   url       staging             https://staging.acme.dev
+                          DATABASE_URL              url       staging             ‹secret:41c0e8d7›
+                          LOG_LEVEL                 enum      staging             info
+                          MUSTER_FLAG_NEW_CHECKOUT  string    flag new_checkout   false
+                          PORT                      number    default             8080
+                          SENTRY_DSN                url       —                   ! not set
+                          STRIPE_SECRET_KEY         string    staging             ‹secret:c83e1f0b›
+
+                        7 keys · 2 secrets, shown by fingerprint only
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ acme-store  ⎇ main                                                                          e environment · tab section · r refresh    ? help  ctrl+k commands

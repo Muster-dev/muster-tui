@@ -93,6 +93,12 @@ func (r *Rollout) InProgress() bool {
 	return r != nil && r.State != "" && r.State != "idle"
 }
 
+// Promotable reports a blue-green or canary rollout in progress (promote
+// and abort act on it; a plain rolling update finishes on its own).
+func (r *Rollout) Promotable() bool {
+	return r.InProgress() && (r.Strategy == "blue-green" || r.Strategy == "canary")
+}
+
 // Stable returns the serving (old) version, nil when there is none.
 func (r *Rollout) Stable() *RolloutTrack {
 	if r == nil {

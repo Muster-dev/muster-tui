@@ -1,0 +1,24 @@
+ muster  ›  Env & flags                            staging   acme-store  ⎇ main
+
+ Environment   local  [staging]  production
+  Keys   Flags  [Diff]  History   Check
+ ──────────────────────────────────────────────────────────────────────────────
+ Compare with   local  [production]
+
+ staging  →  production          3 changed · 1 added · 1 can't compare · 2 same
+ ▸ ~ API_URL            https://staging.acme.dev   →  https://api.acme.dev
+   ~ DATABASE_URL       ‹secret› differs
+   ~ LOG_LEVEL          info                       →  warn
+   + SENTRY_DSN         —                          →  https://o1.inges…ry.io/42
+   ? STRIPE_SECRET_KEY  can't decrypt to compare
+
+ 2 keys the same — s shows them
+
+
+
+
+
+
+
+
+  b compare with · s show same · e environment · tab section    ctrl+k commands
