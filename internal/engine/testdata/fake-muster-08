@@ -1,0 +1,77 @@
+#!/bin/sh
+# Fake muster 0.8 CLI for tests: rollouts and env/flags on top of the 0.7
+# fake. Fixtures in v08/ follow docs/ENGINE-API.md ("Rollout object",
+# "rollout status --json", "Rollout events", "env and flags").
+#   FAKE_ROLLOUT  canary|bluegreen|rolling|idle (status / rollout status)
+#   FAKE_OLD=1    root help without rollout/env/flag (a v0.7.3 CLI)
+#   FAKE_LOG      records argv
+here="$(cd "$(dirname "$0")" && pwd)"
+fx="$here/v08"
+ro="${FAKE_ROLLOUT:-canary}"
+[ -n "$FAKE_LOG" ] && echo "$*" >> "$FAKE_LOG"
+envarg() { # value of --env in "$@", default $1
+  def="$1"; shift
+  while [ $# -gt 0 ]; do [ "$1" = "--env" ] && { echo "$2"; return; }; shift; done
+  echo "$def"
+}
+case "$1" in
+--version) echo "v0.7.3"; exit 0 ;;
+--help|help)
+  echo "Usage: muster <command> [options]"
+  echo ""
+  echo "  setup       Guided setup wizard (or setup --help for flags)"
+  echo "  deploy      Deploy services"
+  if [ -z "$FAKE_OLD" ]; then
+    echo "  rollout     Rollout status: versions, replicas, traffic (rollout status [svc] --watch)"
+    echo "  promote     Continue a paused blue-green/canary rollout (promote <svc> [--to N|--full])"
+    echo "  abort       Stop a rollout, 100% traffic back to stable (abort <svc>)"
+    echo ""
+    echo "Config, secrets & flags:"
+    echo "  env         Config + encrypted secrets in the repo (init, set, get, list, check, codegen…)"
+    echo "  run         Run a command with the env injected: muster run [--env E] -- npm run dev"
+    echo "  flag        Feature flags (set, get, list, toggle, --local overrides)"
+  fi
+  exit 0 ;;
+esac
+if [ -n "$FAKE_OLD" ]; then
+  case "$1" in rollout|promote|abort|env|flag)
+    echo "Unknown command: $1" >&2; exit 1 ;;
+  esac
+fi
+case "$1" in
+status) [ " $2" = " --json" ] && { cat "$fx/status-$ro.json"; exit 0; } ;;
+history) cat "$fx/history.json"; exit 0 ;;
+deploy)
+  case " $* " in *" --dry-run "*) ;; *)
+    [ "$FAKE_SCENARIO" = "canary" ] && { cat "$fx/deploy-canary.ndjson"; exit 0; } ;;
+  esac ;;
+rollout)
+  case " $* " in
+  *" --watch "*) cat "$fx/watch-$ro.ndjson" 2>/dev/null; exit 0 ;;
+  esac
+  case "$3" in ""|--json) ;; api) ;; *) echo '{"error":"unknown_service","message":"Unknown service: '"$3"'"}' >&2; exit 1 ;; esac
+  cat "$fx/rollout-status-$ro.json"; exit 0 ;;
+promote)
+  [ "$ro" = "idle" ] && { echo '{"error":"no_rollout","message":"No rollout in progress for '"$2"'"}' >&2; exit 1; }
+  cat "$fx/promote.ndjson"; exit 0 ;;
+abort)
+  [ "$ro" = "idle" ] && { echo '{"error":"no_rollout","message":"No rollout in progress for '"$2"'"}' >&2; exit 1; }
+  cat "$fx/abort.ndjson"; exit 0 ;;
+env)
+  e="$(envarg local "$@")"
+  case "$2" in
+  list) cat "$fx/env-list-$e.json" ;;
+  diff) cat "$fx/env-diff.json" | sed "s/\"a\":\"staging\",\"b\":\"production\"/\"a\":\"$3\",\"b\":\"$4\"/" ;;
+  history) cat "$fx/env-history.json" ;;
+  check) cat "$fx/env-check-$e.json"; grep -q '"ok":false' "$fx/env-check-$e.json" && exit 1 ;;
+  esac
+  exit 0 ;;
+flag)
+  e="$(envarg local "$@")"
+  case "$2" in
+  list) cat "$fx/flags-$e.json" ;;
+  toggle) echo "  * $3 toggled in $e" ;;
+  esac
+  exit 0 ;;
+esac
+exec "$here/fake-muster-07" "$@"

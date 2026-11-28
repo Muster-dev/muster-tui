@@ -1,0 +1,11 @@
+{"event":"start","service":"api","name":"API Server","index":1,"total":1,"log_file":"/p/.muster/logs/api-deploy.log","strategy":"canary","version":"v1.4.2"}
+{"event":"rollout_step","service":"api","strategy":"canary","step":0,"total_steps":4,"weight":0,"status":"starting","version":"v1.4.2","stable_version":"v1.4.1","pause":null,"elapsed_seconds":0}
+{"event":"log","service":"api","line":"Building registry.acme.dev/api:v1.4.2"}
+{"event":"log","service":"api","line":"deployment.apps/acme-api-canary image updated"}
+{"event":"rollout_step","service":"api","strategy":"canary","step":1,"total_steps":4,"weight":25,"status":"active","version":"v1.4.2","stable_version":"v1.4.1","pause":"manual","elapsed_seconds":40}
+{"event":"traffic_shift","service":"api","mechanism":"replicas","stable_version":"v1.4.1","candidate_version":"v1.4.2","stable_weight":75,"candidate_weight":25,"effective_candidate_weight":20,"preview_service":null}
+{"event":"analysis","service":"api","step":1,"track":"canary","status":"pass","consecutive_failures":0,"max_failures":2,"checks":[{"name":"pod_stability","ok":true,"detail":"1/1 ready, restarts <= 0"},{"name":"health","ok":true,"detail":"health.sh passed"}]}
+{"event":"rollout_step","service":"api","strategy":"canary","step":1,"total_steps":4,"weight":25,"status":"paused","version":"v1.4.2","stable_version":"v1.4.1","pause":"manual","elapsed_seconds":70}
+{"event":"done","service":"api","status":"paused","exit_code":0,"timeout":120,"strategy":"canary","rollout_state":"paused"}
+{"event":"complete","total":1,"dry_run":false}
+{"event":"summary","total":1,"deployed":0,"failed":0,"skipped":0,"not_run":0,"rolled_back":0,"paused":1,"duration":70,"exit_code":0,"stopped_early":false,"services":[{"service":"api","name":"API Server","result":"paused","duration":70,"health":"-","log_file":"/p/.muster/logs/api-deploy.log","version":"v1.4.2","image":"registry.acme.dev/api:v1.4.2","strategy":"canary","rollout_state":"paused"}]}

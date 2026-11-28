@@ -1,0 +1,5 @@
+{"event":"rollout_step","service":"api","strategy":"canary","step":2,"total_steps":4,"weight":50,"status":"active","version":"v1.4.2","stable_version":"v1.4.1","pause":"manual","elapsed_seconds":190}
+{"event":"traffic_shift","service":"api","mechanism":"replicas","stable_version":"v1.4.1","candidate_version":"v1.4.2","stable_weight":50,"candidate_weight":50,"effective_candidate_weight":50,"preview_service":null}
+{"event":"analysis","service":"api","step":2,"track":"canary","status":"pass","consecutive_failures":0,"max_failures":2,"checks":[{"name":"pod_stability","ok":true,"detail":"4/4 ready, restarts <= 0"},{"name":"health","ok":true,"detail":"health.sh passed"}]}
+{"event":"rollout_step","service":"api","strategy":"canary","step":2,"total_steps":4,"weight":50,"status":"paused","version":"v1.4.2","stable_version":"v1.4.1","pause":"manual","elapsed_seconds":215}
+{"event":"done","service":"api","action":"promote","status":"paused","rollout_state":"paused","exit_code":0}

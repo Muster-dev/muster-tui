@@ -61,6 +61,40 @@ type Caps struct {
 	// from `muster ask --help` (see WithAskHelp); AskHelpKnown once read.
 	AskHelpKnown bool
 	AskServer    bool
+	// From `muster --help` (see WithRootHelp): rollouts (rollout status,
+	// promote, abort; status --json version/rollout) and env/flags (env
+	// list|get|diff|history|check --json, flag list|toggle).
+	RootHelpKnown bool
+	Rollouts      bool
+	EnvFlags      bool
+}
+
+// RolloutsVersion is the first muster with rollouts and env/flags.
+const RolloutsVersion = "0.8"
+
+// WithRootHelp records which top-level commands `muster --help` lists.
+// Rollouts and env/flags shipped on main before a version bump, so they're
+// detected from the help text, not the version.
+func (c Caps) WithRootHelp(help string) Caps {
+	c.RootHelpKnown = true
+	c.Rollouts, c.EnvFlags = false, false
+	env, flag := false, false
+	for _, l := range strings.Split(help, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		switch f[0] {
+		case "rollout", "promote":
+			c.Rollouts = true
+		case "env":
+			env = true
+		case "flag":
+			flag = true
+		}
+	}
+	c.EnvFlags = env && flag
+	return c
 }
 
 // AskServerVersion is the first muster with `muster ask --server`.
