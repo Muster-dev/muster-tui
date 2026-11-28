@@ -74,4 +74,6 @@ flag)
   esac
   exit 0 ;;
 esac
+# The canary deploy scenario runs with approved hooks.
+[ "$FAKE_SCENARIO" = "canary" ] && [ "$1" = "hooks" ] && export FAKE_SCENARIO=approved
 exec "$here/fake-muster-07" "$@"
