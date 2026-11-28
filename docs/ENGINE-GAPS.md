@@ -327,10 +327,6 @@ The server screen (remote-first home) wants more than `fleet` offers today:
   "ok","error"}]}`). Both are detected from `muster fleet --help` (a `logs` /
   `restart` line), not the version; until the CLI ships them the server
   screen shows Logs and Restart disabled with "needs a newer muster".
-* **Recent deploys on a server.** `fleet status --json` carries each
-  service's `last_deploy` (often null); a `muster fleet history <name>
-  --json` (the server's own deploy-events log) would fill a "Recent deploys"
-  list.
 * **Agent / muster version.** `fleet status --json` is gaining a per-server
   `muster_version` (may be ""); the server screen and the status card show
   it when present. An `agent_version` for cloud servers would let them warn
@@ -340,10 +336,18 @@ The server screen (remote-first home) wants more than `fleet` offers today:
   for SSH servers `fleet status --json` says `"error": "unpaired"`. The TUI
   trusts `fleet status`, then `fleet list`. An explicit `paired` field in
   `fleet status --json` would remove the guess.
-* **`ask` without a project.** `muster ask` needs a `muster.json`, so "Ask
-  assistant" on a server is disabled in a folder without one. A
-  `muster ask --machine <name>` that brings that server's context would make
-  it work from the servers home.
+* **`ask` about a server — in progress.** `muster ask --server <name>
+  [--json]` (muster 0.7.3) works without a project and runs the tools on
+  that server (status, logs, history, hooks status, diagnose; deploy,
+  rollback and restart after approval; config, hook files, doctor and hook
+  edits aren't available remotely). Detected from `muster ask --help` (a
+  `--server` flag line). The server screen's "Ask assistant" and the palette's
+  "Ask about <server>" open the Ask screen on `ask --json --server <name>`
+  (`Servers › <name> › Assistant`); older CLIs fall back to asking from the
+  project folder, or show "needs muster 0.7.3 — run muster update".
+  `session` and `approval_needed` events carry `server`.
+* **Recent deploys on a server.** `muster fleet history <server> [svc]
+  --json` now exists (muster 0.7.3) and could fill a "Recent deploys" list.
 * **`fleet test --json` — in progress.** `{"servers":[{"name","transport",
   "mode","ok","connect","muster","latency_ms","error"}],"passed","failed"}`,
   exit 1 when any failed. Detected from `muster fleet --help` (the `test`

@@ -84,19 +84,19 @@ func scenarios() []scenario {
 		{
 			name:  "server-actions",
 			deps:  func(t *testing.T) Deps { return fleetDeps(t, true) },
-			send:  []tea.Msg{fleetHelp(true), fleetFixture, byrickyHealth, runLineMsg{"server byricky"}},
+			send:  []tea.Msg{fleetHelp(true), askHelp(true), fleetFixture, byrickyHealth, runLineMsg{"server byricky"}},
 			until: []string{"Restart", "muster 0.7.1"},
 		},
 		{
 			name:  "server-actions-old-cli",
 			deps:  func(t *testing.T) Deps { return fleetDeps(t, false) },
-			send:  []tea.Msg{fleetHelp(false), fleetFixture, byrickyHealth, runLineMsg{"server byricky"}},
+			send:  []tea.Msg{fleetHelp(false), askHelp(false), fleetFixture, byrickyHealth, runLineMsg{"server byricky"}},
 			until: []string{"Restart", "newer muster"},
 		},
 		{
 			name:  "home-servers",
 			deps:  func(t *testing.T) Deps { return fleetDeps(t, true) },
-			send:  []tea.Msg{fleetHelp(true), fleetFixture, byrickyHealth},
+			send:  []tea.Msg{fleetHelp(true), askHelp(true), fleetFixture, byrickyHealth},
 			until: []string{"byricky", "2/2 healthy"},
 		},
 		{

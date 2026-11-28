@@ -44,6 +44,26 @@ func hasAssistantConsent(dir string) bool {
 	return json.Unmarshal(data, &c) == nil && c.Consent
 }
 
+// hasServerConsent reads ~/.muster/assistant/servers.json
+// ({"servers": {"<name>": {"consent": true}}}), written by
+// `muster ask --server <name> --yes`.
+func hasServerConsent(server string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".muster", "assistant", "servers.json"))
+	if err != nil {
+		return false
+	}
+	var c struct {
+		Servers map[string]struct {
+			Consent bool `json:"consent"`
+		} `json:"servers"`
+	}
+	return json.Unmarshal(data, &c) == nil && c.Servers[server].Consent
+}
+
 type askPhase int
 
 const (
@@ -76,6 +96,8 @@ type askScreen struct {
 	readOnly bool
 	failEnv  []string
 	consent  bool
+	// server: remote mode (`muster ask --server <server>`); tools run there.
+	server string
 
 	phase    askPhase
 	sess     *engine.AskSession
@@ -93,11 +115,25 @@ type askScreen struct {
 }
 
 func newAsk(env *Env, question string) *askScreen {
+	return newAskFor(env, "", question)
+}
+
+// newAskServer asks about a fleet server (muster ask --server <name>).
+func newAskServer(env *Env, server, question string) *askScreen {
+	return newAskFor(env, server, question)
+}
+
+func newAskFor(env *Env, server, question string) *askScreen {
 	ti := newLineInput()
 	ti.Prompt = "› "
 	ti.Placeholder = "What do you need help with?"
-	s := &askScreen{env: env, question: strings.TrimSpace(question), input: ti}
-	if env.State.Project != nil {
+	s := &askScreen{env: env, question: strings.TrimSpace(question), input: ti, server: server}
+	switch {
+	case server != "":
+		s.consent = hasServerConsent(server)
+		ti.Placeholder = "What do you want to know about " + server + "?"
+		s.input = ti
+	case env.State.Project != nil:
 		s.consent = hasAssistantConsent(env.State.Project.Dir)
 	}
 	switch {
@@ -121,8 +157,18 @@ func newAskForFailure(env *Env, svc string, exit int, logFile string) *askScreen
 	return s
 }
 
-func (s *askScreen) Key() string   { return "ask" }
-func (s *askScreen) Title() string { return "Assistant" }
+func (s *askScreen) Key() string {
+	if s.server != "" {
+		return "ask:server:" + s.server
+	}
+	return "ask"
+}
+func (s *askScreen) Title() string {
+	if s.server != "" {
+		return "Servers › " + s.server + " › Assistant"
+	}
+	return "Assistant"
+}
 func (s *askScreen) Capturing() bool {
 	return s.phase == askInput || s.phase == askWaiting || s.phase == askApproval || s.phase == askConsent
 }
@@ -151,7 +197,7 @@ func (s *askScreen) start() tea.Cmd {
 	}
 	s.phase = askRunning
 	s.entries = append(s.entries, askEntry{"you", s.question})
-	opt := engine.AskOptions{Question: s.question, Consent: s.consent, ReadOnly: s.readOnly, Env: s.failEnv}
+	opt := engine.AskOptions{Question: s.question, Consent: s.consent, ReadOnly: s.readOnly, Env: s.failEnv, Server: s.server}
 	id, cmd := s.env.Tasks.Stream("asking the assistant", s.Key(), true, func(ctx context.Context) (<-chan tea.Msg, error) {
 		sess, err := eng.Ask(ctx, opt)
 		if err != nil {
@@ -232,6 +278,9 @@ func (s *askScreen) onEvent(ev engine.AskEvent) tea.Cmd {
 		s.pending = &e
 		s.phase = askApproval
 		s.scroll = 0
+		if s.server != "" {
+			return toastIfAway(s.env, s.Key(), "The assistant wants to run on "+s.server+": "+ev.Summary+" — open the server's Assistant to answer")
+		}
 		return toastIfAway(s.env, s.Key(), "The assistant wants to run: "+ev.Summary+" — type ask to answer")
 	case "awaiting_input":
 		s.phase = askWaiting
@@ -409,7 +458,7 @@ func (s *askScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		case "esc", "enter":
 			return s, func() tea.Msg { return backMsg{} }, true
 		case "n":
-			return s, nav(newAsk(s.env, "")), true
+			return s, nav(newAskFor(s.env, s.server, "")), true
 		case "l":
 			if s.errCode == "not_logged_in" || s.errCode == "unauthorized" {
 				return s, runLine("cloud login"), true
@@ -514,6 +563,13 @@ func (s *askScreen) View(w, h int) string {
 	var foot []string
 	switch s.phase {
 	case askConsent:
+		if s.server != "" {
+			lines := append(head, "")
+			lines = append(lines, wrap("Send redacted status, logs and history from server "+s.server+" to the Muster Assistant?", w)...)
+			lines = append(lines, "", theme.Dim.Render("Secrets and tokens are removed on this computer before anything is sent."),
+				theme.Dim.Render("Your answer is saved in ~/.muster/assistant/servers.json."))
+			return block(lines, w, h)
+		}
 		name := "this project"
 		if p := s.env.State.Project; p != nil {
 			name = p.Name()
@@ -525,8 +581,12 @@ func (s *askScreen) View(w, h int) string {
 		return block(lines, w, h)
 	case askInput:
 		s.input.Width = w
-		lines := append(head, "", theme.Title.Render("What do you need help with?"), s.input.View(), "",
-			theme.Dim.Render("e.g. why did api fail? · is web healthy? · what changed since the last deploy?"))
+		title, eg := "What do you need help with?", "e.g. why did api fail? · is web healthy? · what changed since the last deploy?"
+		if s.server != "" {
+			title, eg = "What do you want to know about "+s.server+"?", "e.g. is everything healthy? · why is web slow? · what was deployed last?"
+		}
+		lines := append(head, "", theme.Title.Render(title), s.input.View(), "",
+			theme.Dim.Render(eg))
 		return block(lines, w, h)
 	case askApproval:
 		if p := s.pending; p != nil {
@@ -536,7 +596,11 @@ func (s *askScreen) View(w, h int) string {
 					foot = append(foot, styleDiff(l, w))
 				}
 			}
-			foot = append(foot, theme.Warning.Render("? ")+"Run this? "+theme.Dim.Render("[y/N]"))
+			q := "Run this? "
+			if s.server != "" {
+				q = "Run this on " + s.server + "? "
+			}
+			foot = append(foot, theme.Warning.Render("? ")+q+theme.Dim.Render("[y/N]"))
 		}
 	case askWaiting:
 		s.input.Width = w
@@ -555,6 +619,8 @@ func (s *askScreen) View(w, h int) string {
 			foot = append(foot, theme.Dim.Render("  Turn it on: muster settings --global assistant on"))
 		case "network_error":
 			foot = append(foot, theme.Dim.Render("  Check your connection and try again."))
+		case "server_unreachable":
+			foot = append(foot, "  Check the server: "+code("fleet test "+s.server))
 		}
 	}
 

@@ -14,7 +14,7 @@
    Rollback         b   muster fleet rollback byricky
    Logs             l   needs a newer muster — run muster update
    Restart          R   needs a newer muster — run muster update
-   Ask assistant    a   needs a project folder (muster.json)
+   Ask assistant    a   needs muster 0.7.3 — run muster update
 
 
 

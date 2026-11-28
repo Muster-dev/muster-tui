@@ -37,11 +37,14 @@ type KeyHelp struct{ Key, Desc string }
 
 // Navigation and app-level messages screens can return.
 type (
-	navMsg     struct{ screen Screen }
-	backMsg    struct{}
-	runLineMsg struct{ line string }
-	prefillMsg struct{ text string }
-	toastMsg   struct {
+	navMsg struct{ screen Screen }
+	// askServerMsg opens the assistant for a fleet server (or the running
+	// session about it).
+	askServerMsg struct{ server string }
+	backMsg      struct{}
+	runLineMsg   struct{ line string }
+	prefillMsg   struct{ text string }
+	toastMsg     struct {
 		text  string
 		level int // 0 info, 1 ok, 2 warn, 3 error
 	}

@@ -57,6 +57,26 @@ type Caps struct {
 	FleetTestJSON  bool // fleet test [target] --json
 	FleetLogs      bool // fleet logs <server> <service> [--tail N] [--json]
 	FleetRestart   bool // fleet restart <server> [service...] --yes [--json]
+	// AskServer: `muster ask --server <name>` (remote assistant), detected
+	// from `muster ask --help` (see WithAskHelp); AskHelpKnown once read.
+	AskHelpKnown bool
+	AskServer    bool
+}
+
+// AskServerVersion is the first muster with `muster ask --server`.
+const AskServerVersion = "0.7.3"
+
+// WithAskHelp records whether `muster ask --help` lists --server.
+func (c Caps) WithAskHelp(help string) Caps {
+	c.AskHelpKnown = true
+	c.AskServer = false
+	for _, l := range strings.Split(help, "\n") {
+		f := strings.Fields(l)
+		if len(f) > 0 && (f[0] == "--server" || strings.HasPrefix(f[0], "--server=")) {
+			c.AskServer = true
+		}
+	}
+	return c
 }
 
 // WithFleetHelp records which fleet commands `muster fleet --help` lists.

@@ -149,7 +149,7 @@ Live screens are cached by key, so a deploy keeps running and updating while you
 | Deploy | `screen_deploy.go` | muster ≥ 0.7: one `deploy --json --stop-on-failure [--from svc]` stream, events routed by service; older: `deploy --json <svc>` per service. Stops on failure with Retry / Rollback / Skip / Abort, Likely cause / Try (`hint` event or `explain --json`), Fix (`explain --fix --yes` after a confirm), Explain with AI; dry run uses one `deploy --json --dry-run` call |
 | Hook approval | `screen_approval.go` | muster ≥ 0.7: `hooks status --json`, Approve (after a confirm) runs `hooks approve --yes --json`; older: `config.HookChanges` + interactive `muster hooks approve` |
 | Explain | `screen_explain.go` | `explain [svc] --json`; Fix runs `explain --fix --yes` after a confirm |
-| Assistant | `screen_ask.go` | `ask --json` NDJSON events; approvals / follow-ups written to its stdin |
+| Assistant | `screen_ask.go` | `ask --json [--server <name>]` NDJSON events; approvals / follow-ups written to its stdin. One screen per server (`ask:server:<name>`) |
 | Service detail | `screen_service.go` | config + state + `history --json <svc>` |
 | Logs | `screen_logs.go` | `muster logs <svc> --json --tail 200 --follow` (≥ 0.7), `muster logs <svc>` or `docker logs -f` raw stream; ring buffer, follow, search, level filter, wrap, jump to error, copy |
 | Docker | `screen_docker.go` | `docker ps/stats/images/volume ls/system df`; actions; exec shell via `tea.ExecProcess` |
@@ -182,7 +182,8 @@ Cancelling kills the child's process group (`Setpgid` + `cmd.Cancel`), so
 * **Version gating:** `muster --version` is read at startup into
   `State.Caps` (`engine.CapsFor`); `muster fleet --help` is read too
   (`Caps.WithFleetHelp`) because fleet commands land between releases:
-  `FleetTestJSON`, `FleetLogs`, `FleetRestart`. `Caps.EngineAPI` (muster ≥ 0.7.0) turns on
+  `FleetTestJSON`, `FleetLogs`, `FleetRestart`; `muster ask --help` gives
+  `Caps.AskServer` (`Caps.WithAskHelp`, `ask --server`). `Caps.EngineAPI` (muster ≥ 0.7.0) turns on
   the engine-API code paths; older CLIs keep the earlier ones and commands
   that need 0.7 say how to update (`Model.needV07`).
 

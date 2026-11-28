@@ -16,7 +16,7 @@
                                                Rollback         b   muster fleet rollback byricky
                                                Logs             l   recent log lines from a service on the server
                                                Restart          R   restart services on the server (asks first)
-                                               Ask assistant    a   needs a project folder (muster.json)
+                                               Ask assistant    a   needs Fleet Cloud — sign in with cloud login
 
 
 
