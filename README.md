@@ -46,6 +46,8 @@ Docker for the Docker screen). Go 1.25+ to build.
 muster 0.7.0 or newer is recommended. With an older CLI, muster-tui still
 works, but `explain`, `ask`, `restart` via the CLI, in-app hook approval and
 the single-call deploy are hidden. It says so at startup; run `muster update`.
+Rollouts (blue-green / canary) and Env & flags need muster 0.8; they're
+detected from `muster --help` and say "needs muster 0.8" otherwise.
 
 ## Use
 
@@ -83,7 +85,12 @@ ctrl+k, it works too. In Ghostty that's `keybind = cmd+k=text:\x0b`.
 | `ask [question]` | Muster Assistant (Fleet Cloud): explains failures, proposes actions you approve |
 | `status` | Check health now |
 | `open api` | Service detail |
-| `history [api]` | Deploy timeline |
+| `history [api]` | Deploy timeline (versions, strategy, promote/abort) |
+| `rollout [api]` | Rollout card: versions, traffic split, step, next gate (muster 0.8) |
+| `promote api [--full]` | Continue a paused blue-green/canary rollout (asks next step or full) |
+| `abort rollout api` | All traffic back to the stable version (asks first) |
+| `env [staging]`, `flags [env]` | Config and secrets per environment (masked), feature flags |
+| `flag toggle new_checkout [env]` | Flip a bool flag (asks first outside `local`) |
 | `doctor [--fix]` | Diagnose and fix |
 | `docker`, `images`, `volumes`, `prune` | Docker — works outside a project |
 | `exec <container>` | Shell inside a container |
@@ -124,7 +131,9 @@ Screen keys (also in `?`):
 * **Server** — `d` deploy, `s` status, `t` test, `b` rollback, `o` shell (SSH servers), `p` pair, `a` ask, `r` check again
 * **Explain** — `f` apply the fix (asks first), `a` explain with AI, `l` logs, `d` deploy
 * **Assistant** — `y`/`n` run or decline a proposed action, Enter sends a follow-up (empty finishes)
-* **Service** — `d` deploy, `p` dry run, `l` logs, `b` rollback, `r` restart, `e` edit hook, `s` settings
+* **Service** — `d` deploy, `p` dry run, `l` logs, `b` rollback, `r` restart, `e` edit hook, `s` settings, `o` rollout; during a blue-green/canary rollout `p` promote, `a` abort, `w` watch
+* **Rollout** — `p` promote (next step or full), `a` abort (asks, in red), `w` watch live, `r` refresh
+* **Env & flags** — `e`/`E` environment, `tab` / `1`-`5` keys · flags · diff · history · check, `space` toggle a flag, `L` local override, `b` compare with, `s` show unchanged
 * **Settings** — `[` `]` sections, Enter/Space edit, `←` `→` cycle, `J`/`K` reorder, `Ctrl+S` save, `e` `$EDITOR`
 * **History** — `s` service, `f` result, `a` action filters · **Doctor** — `f` fix what you can
 
@@ -160,6 +169,13 @@ Shift to select, or turn the mouse off with `--no-mouse`,
 * **Explain** — muster's offline explanation of the last failure.
 * **Assistant** — the Muster Assistant (`muster ask`): streamed answers, the
   tools it reads, and actions that only run after you say yes.
+* **Rollout** — a card per rollout: Canary · paused at 25%, stable vs
+  candidate (version, image tag, pods, share), the traffic bar with the
+  target marked when the effective share differs, step dots, the next gate
+  and the last checks; promote, abort and a live watch.
+* **Env & flags** — keys per environment (secrets only as
+  `‹secret:fingerprint›`, never revealed), flags with toggles, a diff
+  between environments, history and `env check`.
 * **Service detail**, **Logs**, **Docker**, **Servers**, **History**,
   **Doctor**, **Settings** (global settings and every `muster.json` field,
   validated before saving; unknown keys and key order are kept).

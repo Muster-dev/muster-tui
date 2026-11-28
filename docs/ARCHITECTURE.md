@@ -150,7 +150,9 @@ Live screens are cached by key, so a deploy keeps running and updating while you
 | Hook approval | `screen_approval.go` | muster ≥ 0.7: `hooks status --json`, Approve (after a confirm) runs `hooks approve --yes --json`; older: `config.HookChanges` + interactive `muster hooks approve` |
 | Explain | `screen_explain.go` | `explain [svc] --json`; Fix runs `explain --fix --yes` after a confirm |
 | Assistant | `screen_ask.go`, `ask_view.go`, `markdown.go`, `chatinput.go` | `ask --json [--server <name>]` NDJSON events; approvals / follow-ups written to its stdin. One screen per server (`ask:server:<name>`). A chat after opencode's session view: user messages on a raised panel with a mustard bar; answers as markdown (own renderer: word-by-word layout, half-streamed input, theme surfaces — no glamour/chroma); `thinking_summary` deltas merged into notes (a delta continues the note unless another event came between or it reads like a new note) and each run collapsed to one dim `◇` line (ctrl+t opens them); one row per tool keyed by `tool_use_id` (spinner → ✓/✕ with a past-tense summary, click or ctrl+o for the redacted output); `approval_needed` as an inline card with the command, server and clickable Approve / Decline; a composer pinned at the bottom (alt+enter newline, follow-ups typed while streaming are queued until `awaiting_input`, a new session after `done`) with what the assistant is doing and plan · sessions left; an empty state with clickable suggestions. The transcript follows the stream and holds its place when scrolled up or when something is opened. Fixtures: `testdata/ask/*.ndjson` |
-| Service detail | `screen_service.go` | config + state + `history --json <svc>` |
+| Service detail | `screen_service.go` | config + state + `history --json <svc>`; a running blue-green/canary/rolling rollout as a raised card on top (p promote · a abort · w watch), else a Version row (version · image tag · revision · strategy) |
+| Rollout | `screen_rollout.go`, `rollout_view.go` | muster ≥ 0.8: `rollout status [svc] --json` + `status --json` `rollout`. One service (`rollout:<svc>`, `api › Rollout`) or all (`Rollouts`). The card: strategy · state headline, one row per version (role, version, image tag, pods, share, health), a traffic bar (candidate filled `█`, rest `░`; canary marks the target `▲` when the effective weight differs), step dots, elapsed, the next gate ("p promote to 50%", "next step in 42s"), last analysis ✓/✕. `p` asks next step or full (blue-green: one confirm for the switch) → `promote --json [--full]`; `a` confirms in red → `abort --json`; both stream rollout events into an Activity list and keep running if you leave (Persistent). `w` streams `rollout status --watch --json`; each `rollout_state` updates shared state and the bar eases to the new share (40 ms ticks, off under `theme.Static`). Rolling updates list their ReplicaSets and can't be promoted |
+| Env & flags | `screen_env.go` | muster ≥ 0.8: `env list|diff|history|check --json`, `flag list --json`, `flag toggle`. Environments from the schema + `.muster/env` files (`engine.Environments`), switcher row (`e`/`E`, click). Tabs Keys · Flags · Diff · History · Check (`tab`, `1`–`5`). Secrets only ever as `‹secret:fp›` (8 hex of the HMAC fingerprint); never `--reveal`/`--show-values`. Flags: `space`/click toggles bool flags (confirm outside `local`), `L` toggles a local override (`--local`, local env only), `⚑ local override` marks one. Diff hides unchanged keys until `s` |
 | Logs | `screen_logs.go` | `muster logs <svc> --json --tail 200 --follow` (≥ 0.7), `muster logs <svc>` or `docker logs -f` raw stream; ring buffer, follow, search, level filter, wrap, jump to error, copy |
 | Docker | `screen_docker.go` | `docker ps/stats/images/volume ls/system df`; actions; exec shell via `tea.ExecProcess` |
 | History | `screen_history.go` | `history --json --all` with service/action/status filters |
@@ -183,7 +185,13 @@ Cancelling kills the child's process group (`Setpgid` + `cmd.Cancel`), so
   `State.Caps` (`engine.CapsFor`); `muster fleet --help` is read too
   (`Caps.WithFleetHelp`) because fleet commands land between releases:
   `FleetTestJSON`, `FleetLogs`, `FleetRestart`; `muster ask --help` gives
-  `Caps.AskServer` (`Caps.WithAskHelp`, `ask --server`). `Caps.EngineAPI` (muster ≥ 0.7.0) turns on
+  `Caps.AskServer` (`Caps.WithAskHelp`, `ask --server`); `muster --help`
+  gives `Caps.Rollouts` (a `rollout`/`promote` line) and `Caps.EnvFlags`
+  (`env` and `flag` lines) via `Caps.WithRootHelp` — they shipped on main
+  before a version bump. Without them the rollout and env screens show
+  "… need muster 0.8 — run muster update" and promote/abort/flag toggle
+  toast the same; while the help hasn't been read yet the CLI answers for
+  itself. `Caps.EngineAPI` (muster ≥ 0.7.0) turns on
   the engine-API code paths; older CLIs keep the earlier ones and commands
   that need 0.7 say how to update (`Model.needV07`).
 
@@ -215,3 +223,14 @@ Cancelling kills the child's process group (`Setpgid` + `cmd.Cancel`), so
   settings and onboarding at 80×24, 120×40 and 200×55, rendered with the ASCII profile, a fixed clock and static
   spinners; a resize-to-tiny test that walks sizes from 1×1 up.
   Update goldens with `go test ./internal/tui -update`.
+* Rollouts and env/flags: `internal/engine/testdata/fake-muster-08` (wraps
+  the 0.7 fake; `FAKE_ROLLOUT=canary|bluegreen|rolling|idle`, `FAKE_OLD=1`
+  for a CLI without them) replays `testdata/v08/*.json|ndjson`, built from
+  docs/ENGINE-API.md. `TestRolloutGolden` (`testdata/TestRolloutGolden`)
+  snapshots canary paused at 25% (target ≠ effective), blue-green awaiting
+  promotion, a rolling update with two ReplicaSets, idle with a version,
+  the dashboard with a rollout, a deploy that pauses, env keys with
+  secrets masked, flags, env diff and the "needs muster 0.8" card at 80×24
+  and 160×45. Flow tests drive promote (next/full), abort, watch, flag
+  toggles (confirm outside local, `--local`), history masking and the
+  palette entries.
