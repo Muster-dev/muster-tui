@@ -146,10 +146,12 @@ type askScreen struct {
 	lastErrs []string // stderr, for unexpected exits
 
 	showThoughts bool
-	sugg         int // highlighted suggestion on the empty state (-1 none)
-	choice       int // approval card: 0 approve, 1 decline
-	scroll       int // lines scrolled up from the bottom (0 = follow)
-	lastLen      int // transcript height at the last frame, to hold position
+	sugg         int  // highlighted suggestion on the empty state (-1 none)
+	choice       int  // approval card: 0 approve, 1 decline
+	scroll       int  // lines scrolled up from the bottom (0 = follow)
+	lastLen      int  // transcript height at the last frame, to hold position
+	lastRoom     int  // rows the transcript had at the last frame
+	holdTop      bool // the reader opened/closed something: keep the top line
 }
 
 func newAsk(env *Env, question string) *askScreen {
@@ -606,10 +608,12 @@ func (s *askScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		s.scrollBy(-s.page())
 		return s, nil, true
 	case "ctrl+t":
-		s.showThoughts = !s.showThoughts
+		// Scrolled up: keep the reader's place. Following: keep following.
+		s.showThoughts, s.holdTop = !s.showThoughts, s.scroll > 0
 		return s, nil, true
 	case "ctrl+o":
 		s.toggleOutputs()
+		s.holdTop = s.scroll > 0
 		return s, nil, true
 	case "ctrl+end":
 		s.scroll = 0
@@ -722,7 +726,7 @@ func (s *askScreen) Click(id string, _ bool) (Screen, tea.Cmd, bool) {
 	case id == "ask:decline" && s.phase == askApproval:
 		return s, s.decide(false), true
 	case id == "ask:thoughts":
-		s.showThoughts = !s.showThoughts
+		s.showThoughts, s.holdTop = !s.showThoughts, true
 		return s, nil, true
 	}
 	if v, ok := zoneArg(id, "ask:sugg:"); ok && s.phase == askInput {
@@ -735,6 +739,7 @@ func (s *askScreen) Click(id string, _ bool) (Screen, tea.Cmd, bool) {
 		if i, err := strconv.Atoi(v); err == nil && i >= 0 && i < len(s.items) && s.items[i].tool != nil {
 			t := s.items[i].tool
 			t.expanded = !t.expanded && t.output != ""
+			s.holdTop = true
 			return s, nil, true
 		}
 	}

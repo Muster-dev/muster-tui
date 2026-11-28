@@ -32,12 +32,19 @@ func (s *askScreen) View(w, h int) string {
 	} else {
 		body = s.transcript(w)
 		total := len(body)
-		if s.scroll > 0 && total > s.lastLen {
-			s.scroll += total - s.lastLen // hold the reader's place while it streams
-		}
-		s.lastLen = total
 		top := 1 // breathing room under the header
 		room := max(avail-top, 1)
+		switch {
+		case s.holdTop && s.lastLen > 0:
+			// Something was opened or closed by the reader: keep the top
+			// line where it was so the row grows downward.
+			start := max(s.lastLen-s.scroll-s.lastRoom, 0)
+			s.scroll = max(total-room-start, 0)
+		case s.scroll > 0:
+			s.scroll += total - s.lastLen // hold the reader's place while it streams
+		}
+		s.holdTop = false
+		s.lastLen, s.lastRoom = total, room
 		s.scroll = clamp(s.scroll, 0, max(total-room, 0))
 		end := total - s.scroll
 		start := max(end-room, 0)

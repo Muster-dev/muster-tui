@@ -376,3 +376,38 @@ func TestChatInputWrapAndNewline(t *testing.T) {
 		t.Fatalf("paste lost its newline: %q", c.Value())
 	}
 }
+
+func TestAskExpandKeepsRowInPlace(t *testing.T) {
+	for _, sz := range []struct{ w, h int }{{80, 24}, {160, 45}} {
+		m, a := askModel(t, sz.w, sz.h)
+		a.replay("is web ok?", loadAskFixture(t, "byricky-1.ndjson"))
+		a.decide(true)
+		a.replay("", loadAskFixture(t, "byricky-2.ndjson"))
+		_ = m.View()
+		for i := 0; i < 4; i++ {
+			a.HandleKey(tea.KeyMsg{Type: tea.KeyPgUp})
+			_ = m.View()
+		}
+		a.HandleKey(tea.KeyMsg{Type: tea.KeyCtrlT})
+		_ = m.View()
+		a.HandleKey(tea.KeyMsg{Type: tea.KeyCtrlT})
+		row := func(v string) int {
+			for i, l := range strings.Split(plain(v), "\n") {
+				if strings.Contains(l, "Read web logs") {
+					return i
+				}
+			}
+			return -1
+		}
+		before := row(m.View())
+		for i, it := range a.items {
+			if it.tool != nil && it.tool.name == "muster_logs" {
+				a.Click(fmt.Sprintf("ask:tool:%d", i), false)
+			}
+		}
+		v := m.View()
+		if after := row(v); after != before || before < 0 {
+			t.Fatalf("%dx%d: row moved from %d to %d:\n%s", sz.w, sz.h, before, after, plain(v))
+		}
+	}
+}

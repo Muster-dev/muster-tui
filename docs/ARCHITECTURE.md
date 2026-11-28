@@ -135,7 +135,7 @@ type Screen interface {
     Keys() []KeyHelp                   // for the help overlay
 }
 ```
-Optional interfaces: `Capturer` (screen is in a text-entry mode: all keys go to it), `Closer` (cancel tasks when evicted).
+Optional interfaces: `Capturer` (screen is in a text-entry mode: all keys go to it), `Closer` (cancel tasks when evicted), `Wheeler` (scrolls on the mouse wheel itself, even while capturing keys), `quietHeader` (header shows only the breadcrumb).
 
 Live screens are cached by key, so a deploy keeps running and updating while you look at logs or Docker. Non-key messages are broadcast to every live screen; each screen ignores task IDs it does not own.
 
@@ -149,7 +149,7 @@ Live screens are cached by key, so a deploy keeps running and updating while you
 | Deploy | `screen_deploy.go` | muster ≥ 0.7: one `deploy --json --stop-on-failure [--from svc]` stream, events routed by service; older: `deploy --json <svc>` per service. Stops on failure with Retry / Rollback / Skip / Abort, Likely cause / Try (`hint` event or `explain --json`), Fix (`explain --fix --yes` after a confirm), Explain with AI; dry run uses one `deploy --json --dry-run` call |
 | Hook approval | `screen_approval.go` | muster ≥ 0.7: `hooks status --json`, Approve (after a confirm) runs `hooks approve --yes --json`; older: `config.HookChanges` + interactive `muster hooks approve` |
 | Explain | `screen_explain.go` | `explain [svc] --json`; Fix runs `explain --fix --yes` after a confirm |
-| Assistant | `screen_ask.go` | `ask --json [--server <name>]` NDJSON events; approvals / follow-ups written to its stdin. One screen per server (`ask:server:<name>`) |
+| Assistant | `screen_ask.go`, `ask_view.go`, `markdown.go`, `chatinput.go` | `ask --json [--server <name>]` NDJSON events; approvals / follow-ups written to its stdin. One screen per server (`ask:server:<name>`). A chat after opencode's session view: user messages on a raised panel with a mustard bar; answers as markdown (own renderer: word-by-word layout, half-streamed input, theme surfaces — no glamour/chroma); `thinking_summary` deltas merged into notes (a delta continues the note unless another event came between or it reads like a new note) and each run collapsed to one dim `◇` line (ctrl+t opens them); one row per tool keyed by `tool_use_id` (spinner → ✓/✕ with a past-tense summary, click or ctrl+o for the redacted output); `approval_needed` as an inline card with the command, server and clickable Approve / Decline; a composer pinned at the bottom (alt+enter newline, follow-ups typed while streaming are queued until `awaiting_input`, a new session after `done`) with what the assistant is doing and plan · sessions left; an empty state with clickable suggestions. The transcript follows the stream and holds its place when scrolled up or when something is opened. Fixtures: `testdata/ask/*.ndjson` |
 | Service detail | `screen_service.go` | config + state + `history --json <svc>` |
 | Logs | `screen_logs.go` | `muster logs <svc> --json --tail 200 --follow` (≥ 0.7), `muster logs <svc>` or `docker logs -f` raw stream; ring buffer, follow, search, level filter, wrap, jump to error, copy |
 | Docker | `screen_docker.go` | `docker ps/stats/images/volume ls/system df`; actions; exec shell via `tea.ExecProcess` |
