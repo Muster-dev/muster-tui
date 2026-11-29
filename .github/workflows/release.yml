@@ -68,4 +68,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x artifacts/muster-tui-*
-          gh release upload "${{ github.ref_name }}" artifacts/muster-tui-* --repo "${{ github.repository }}"
+          (cd artifacts && sha256sum muster-tui-* > checksums.txt && cat checksums.txt)
+          gh release upload "${{ github.ref_name }}" artifacts/muster-tui-* artifacts/checksums.txt --repo "${{ github.repository }}"
