@@ -35,6 +35,9 @@ func (r rect) contains(x, y int) bool {
 
 // View implements tea.Model.
 func (m Model) View() string {
+	if m.tour != nil {
+		return m.tour.View()
+	}
 	if m.w == 0 || m.h == 0 {
 		return ""
 	}
@@ -239,7 +242,12 @@ func (m Model) drawOverlay(out []string) {
 	y0 := clamp(h/4-1, 0, max(h-bh, 0))
 	*m.ovRect = rect{x: x0, y: y0 + 1, w: bw, h: bh} // +1: the header line
 	for i := range out {
-		out[i] = theme.Rule.Render(ansi.Strip(out[i]))
+		if theme.Plain() {
+			// Without colors the dimmed background would bleed into the menu.
+			out[i] = strings.Repeat(" ", m.w)
+		} else {
+			out[i] = theme.Rule.Render(ansi.Strip(out[i]))
+		}
 	}
 	for i, bl := range box {
 		if y := y0 + i; y < h {
@@ -292,7 +300,8 @@ func (m Model) footerView() string {
 	left := ""
 	switch {
 	case m.quitArmed:
-		left = theme.Warning.Render("Press ctrl+c again to quit")
+		// Give the exit instruction priority over the screen's shortcuts.
+		return fit(" "+theme.Warning.Render("Press ctrl+c again to quit"), m.w)
 	case m.contextInFooter():
 		left = m.contextText()
 	}
@@ -378,6 +387,8 @@ func healthGlyph(h string) string {
 		return theme.OK.Render(theme.GlyphHealthy)
 	case "unhealthy":
 		return theme.Err.Render(theme.GlyphUnhealthy)
+	case "blocked":
+		return theme.Warning.Render(theme.GlyphWarn)
 	case "disabled", "no_health_check", "not_deployed":
 		return theme.Dim.Render(theme.GlyphDisabled)
 	}
@@ -390,6 +401,8 @@ func healthWord(h string) string {
 		return theme.OK.Render("healthy")
 	case "unhealthy":
 		return theme.Err.Render("unhealthy")
+	case "blocked":
+		return theme.Warning.Render("blocked")
 	case "disabled":
 		return theme.Dim.Render("check off")
 	case "no_health_check":

@@ -1,26 +1,24 @@
  muster                                                                                                                                               3 healthy
-                        Services                                                                                        checked just now
 
-                            Service  Health        Last deploy           Version
-                        ▸ ● redis    healthy       deployed 21h ago      7.2.4
-                          ● api      healthy       deployed 3m ago       v1.4.1 → v1.4.2 20%
-                          ● web      healthy       deployed 2h ago       2026.11.26-9d1c2aa
-                          ○ worker   no check      never deployed        4f2a9c1e0b
+ Services                                                                                checked just now
+     Service  Health        Last deploy           Version                                                      redis                                  healthy
+ ▸ ● redis    healthy       deployed 21h ago      7.2.4
+   ● api      healthy       deployed 3m ago       v1.4.1 → v1.4.2 20%                                          Check       tcp :6379
+   ● web      healthy       deployed 2h ago       2026.11.26-9d1c2aa                                           Version     7.2.4
+   ○ worker   no check      never deployed        4f2a9c1e0b                                                   Stack       k8s
+                                                                                                               Replicas    1/1 ready
+ Rollouts                                                                           1 rollout in progress      Target      Local
+     api      Canary · paused at 25%              ██░░░░░░░░░░  20%  step 1/4  · promote to 50%                Last deploy 21h ago
 
-                        Rollouts                                                                                   1 rollout in progress
-                            api      Canary · paused at 25%              ██░░░░░░░░░░  20%  step 1/4  · promote to 50%
+ Recent activity                                                                                               Selected service
+   13:56   api        deploy    ✓ ok        v1.4.2                                                             enter   Open details
+   13:20   api        abort     ✓ ok        v1.4.2-rc1                                                         v       Preview deploy
+   12:41   api        promote   ✓ ok        v1.4.1                                                             L       Read logs
+   12:30   api        deploy    ✓ ok        v1.4.1                                                             H       View history
+   11:02   web        deploy    ✓ ok        2026.11.26-9d1c2aa
+   Nov 25  redis      deploy    ✓ ok        7.2.4
 
-                        Recent activity
-                         13:56   api        deploy    ✓ ok        v1.4.2
-                         13:20   api        abort     ✓ ok        v1.4.2-rc1
-                         12:41   api        promote   ✓ ok        v1.4.1
-                         12:30   api        deploy    ✓ ok        v1.4.1
-                         11:02   web        deploy    ✓ ok        2026.11.26-9d1c2aa
-
-
-
-
-
+ Try deploy, logs <service>, docker — ctrl+k lists everything
 
 
 
@@ -41,5 +39,7 @@
 
 
 
-                        Try deploy, logs <service>, docker — ctrl+k lists everything
- acme-store  ⎇ main                                                          enter open · d deploy · L logs · o rollouts · r refresh    ? help  ctrl+k commands
+
+
+
+ acme-store  ⎇ main                                   enter open · f filter · v preview · d deploy · L logs · o rollouts · r refresh    ? help  ctrl+k commands

@@ -18,6 +18,17 @@ main.go ──► tui.New(Deps) ──► tea.Program (alt screen, mouse unless 
                └── auth     MUSTER_TOKEN handshake with the CLI
 ```
 
+## Guided demo and project dashboard
+
+`--demo` starts the independent model in `internal/tui/demo.go` before
+project detection, authentication or engine startup. The in-app tour
+temporarily routes keyboard and mouse input to the same model. Closing it
+restores the previous screen. Existing app tasks keep their own lifecycle.
+
+`dashboard_view.go` renders the project list from the same filtered row set
+used for keyboard and mouse navigation. At 110 available cells it adds a
+selection panel. The panel uses service snapshots already in memory.
+
 ## Packages
 
 | Package | Responsibility | Talks to |

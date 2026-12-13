@@ -224,3 +224,21 @@ func flattenLines(lines []string) []string {
 
 // stripANSI removes colours and other escape sequences.
 func stripANSI(s string) string { return ansi.Strip(s) }
+
+// windowRows keeps the active row visible while preserving the surrounding
+// title and action keys. Already-rendered rows retain their mouse target IDs.
+func windowRows(rows []string, active, available int) []string {
+	if len(rows) <= available {
+		return rows
+	}
+	if len(rows) == 0 || available <= 0 {
+		return nil
+	}
+	if available == 1 {
+		return rows[clamp(active, 0, len(rows)-1) : clamp(active, 0, len(rows)-1)+1]
+	}
+	count := available - 1
+	start := clamp(active-count/2, 0, len(rows)-count)
+	out := append([]string{}, rows[start:start+count]...)
+	return append(out, theme.Dim.Render(fmt.Sprintf("  %d–%d of %d · ↑↓ scroll", start+1, start+count, len(rows))))
+}

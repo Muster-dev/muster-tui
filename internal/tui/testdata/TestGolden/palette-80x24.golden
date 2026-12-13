@@ -1,13 +1,13 @@
  muster                                                 2 healthy · 1 unhealthy
- Services                                                      checked just now
 
 
- ▸   Commands                                                           esc
+
+     Commands                                                           esc
 
       › ▏Search actions, servers and services…
 
      Actions
- R   ▸ Deploy                        Deploy every service in this…
+     ▸ Deploy                        Deploy every service in this…
        Dry run                       Show the deploy plan without…
        Logs                          Follow a service's logs
        Status                        Check every service's health…
@@ -20,5 +20,5 @@
        Env                           Config and secrets per envir…
 
      ↑↓ move · enter run · tab complete · esc close
- ✕
+
  acme-store  ⎇ main                                             ctrl+k commands

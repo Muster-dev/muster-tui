@@ -147,11 +147,32 @@ func scenarios() []scenario {
 	}
 }
 
+// Observe task completion on the Bubble Tea loop. The successful deploy
+// view appears before its status and history refreshes have finished.
+type goldenModel struct {
+	Model
+	refreshed chan struct{}
+}
+
+func (m *goldenModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.Model.Update(msg)
+	m.Model = next.(Model)
+	if m.refreshed != nil && m.env.State.StatusLoaded && m.env.State.HistoryLoaded && m.env.Tasks.Len() == 0 {
+		close(m.refreshed)
+		m.refreshed = nil
+	}
+	return m, cmd
+}
+
 func TestGolden(t *testing.T) {
 	for _, sc := range scenarios() {
 		for _, sz := range sizes {
 			t.Run(fmt.Sprintf("%s-%dx%d", sc.name, sz.w, sz.h), func(t *testing.T) {
-				m := New(sc.deps(t))
+				var refreshed chan struct{}
+				if sc.name == "deploy-done" {
+					refreshed = make(chan struct{})
+				}
+				m := &goldenModel{Model: New(sc.deps(t)), refreshed: refreshed}
 				tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(sz.w, sz.h))
 				for _, msg := range sc.send {
 					tm.Send(msg)
@@ -168,13 +189,21 @@ func TestGolden(t *testing.T) {
 					}
 					return true
 				}, teatest.WithDuration(8*time.Second), teatest.WithCheckInterval(20*time.Millisecond))
-				// Let any trailing messages from the same batch land.
-				time.Sleep(150 * time.Millisecond)
+				if refreshed != nil {
+					select {
+					case <-refreshed:
+					case <-time.After(8 * time.Second):
+						t.Fatal("post-deploy refresh did not finish")
+					}
+				} else {
+					// Let any trailing messages from the same batch land.
+					time.Sleep(150 * time.Millisecond)
+				}
 				tm.Send(snapshotMsg{})
 				if err := tm.Quit(); err != nil {
 					t.Fatal(err)
 				}
-				fm := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(Model)
+				fm := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(*goldenModel).Model
 				fm.Shutdown()
 				golden.RequireEqual(t, []byte(plain(fm.View())))
 			})

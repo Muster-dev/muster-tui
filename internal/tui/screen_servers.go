@@ -55,12 +55,13 @@ func (s *serversScreen) startAdd(args []string) {
 	}
 	s.adding = newForm([]field{
 		{key: "name", label: "Name", kind: fText, value: name, help: "what you'll call it, e.g. prod-1"},
-		{key: "target", label: "user@host", kind: fText, value: target, help: "e.g. deploy@10.0.0.5"},
-		{key: "transport", label: "Connect with", kind: fEnum, opts: []string{"ssh", "cloud"}, value: "ssh", help: "ssh = straight from this computer · cloud = through Fleet Cloud"},
-		{key: "mode", label: "On the server", kind: fEnum, opts: []string{"push", "muster"}, value: "push", help: "push = send hooks over SSH · muster = the server runs muster itself"},
+		{key: "transport", label: "Connect with", kind: fEnum, opts: []string{"ssh", "cloud"}, value: "ssh", help: "Use arrows for SSH or Fleet Cloud"},
+		{key: "target", label: "user@host", kind: fText, value: target, help: "e.g. deploy@web.example.com"},
+		{key: "mode", label: "On the server", kind: fEnum, opts: []string{"push", "muster"}, value: "push", help: "push sends hooks, muster runs them there"},
 		{key: "port", label: "SSH port", kind: fInt, value: "22"},
 		{key: "path", label: "Project folder", kind: fText, help: "on the server, optional"},
 		{key: "key", label: "SSH key file", kind: fText, help: "optional, e.g. ~/.ssh/id_ed25519"},
+		{key: "save", label: "Add server", value: "Press enter", help: "or use ctrl+s from any row"},
 	})
 	s.addErr = ""
 }
@@ -132,28 +133,86 @@ func (s *serversScreen) update(msg tea.Msg) (Screen, tea.Cmd) {
 	return s, nil
 }
 
-func (s *serversScreen) submitAdd() tea.Cmd {
+// Only the connection settings for the selected transport apply. A paired
+// agent uses its own project directory unless the user supplies a path.
+func (s *serversScreen) syncTransport() {
 	f := s.adding
+	cloud := f.get("transport") == "cloud"
+	f.field("port").hidden = cloud
+	f.field("key").hidden = cloud
+	if cloud {
+		f.field("target").label = "Agent name"
+		f.field("target").help = "Leave blank to use the server name"
+		f.field("mode").value = "muster"
+	} else {
+		f.field("target").label = "user@host"
+		f.field("target").help = "e.g. deploy@web.example.com"
+		f.field("mode").value = "push"
+	}
+}
+
+func serverAddArgs(f *form) ([]string, error) {
 	name, target := strings.TrimSpace(f.get("name")), strings.TrimSpace(f.get("target"))
-	switch {
-	case name == "":
-		s.addErr = "Give the server a name"
-		return nil
-	case !strings.Contains(target, "@"):
-		s.addErr = "Use the form user@host"
+	if name == "" || strings.HasPrefix(name, "-") || strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
+		return nil, fmt.Errorf("Use a server name with letters, numbers, hyphens or underscores")
+	}
+	cloud := f.get("transport") == "cloud"
+	if cloud {
+		if target == "" {
+			target = name
+		}
+		// Explicit form also works with CLI releases before the short syntax.
+		if !strings.Contains(target, "@") {
+			target = "muster@" + target
+		}
+	}
+	user, host, ok := strings.Cut(target, "@")
+	if !ok || user == "" || host == "" || strings.Contains(host, "@") || strings.ContainsAny(target, " \t") || strings.HasPrefix(target, "-") {
+		if cloud {
+			return nil, fmt.Errorf("Enter the paired agent name")
+		}
+		return nil, fmt.Errorf("Use the form user@host")
+	}
+	args := []string{"fleet", "add", name, target, "--mode", f.get("mode"), "--transport", f.get("transport")}
+	if !cloud {
+		port := firstNonEmpty(f.get("port"), "22")
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("SSH port must be between 1 and 65535")
+		}
+		args = append(args, "--port", port)
+		if k := f.get("key"); k != "" {
+			args = append(args, "--key", k)
+		}
+	}
+	if path := f.get("path"); path != "" {
+		if cloud && (!strings.HasPrefix(path, "/") || strings.ContainsAny(path, " \t")) {
+			return nil, fmt.Errorf("Use an absolute path without spaces, or leave it blank")
+		}
+		args = append(args, "--path", path)
+	}
+	return args, nil
+}
+
+func (s *serversScreen) submitAdd() tea.Cmd {
+	if s.env.Tasks.Running(s.addTask) {
 		return nil
 	}
+	if s.adding.editing {
+		s.adding.HandleKey(tea.KeyMsg{Type: tea.KeyEnter})
+		if s.adding.editing {
+			return nil
+		}
+	}
+	args, err := serverAddArgs(s.adding)
+	if err != nil {
+		s.addErr = err.Error()
+		return nil
+	}
+	name := s.adding.get("name")
 	eng := s.env.Eng()
 	if eng == nil {
 		s.addErr = "The muster CLI is needed to add servers"
 		return nil
-	}
-	args := []string{"fleet", "add", name, target, "--port", firstNonEmpty(f.get("port"), "22"), "--mode", f.get("mode"), "--transport", f.get("transport")}
-	if p := f.get("path"); p != "" {
-		args = append(args, "--path", p)
-	}
-	if k := f.get("key"); k != "" {
-		args = append(args, "--key", k)
 	}
 	s.addErr = ""
 	id, cmd := s.env.Tasks.Stream("adding "+name, s.Key(), true, func(ctx context.Context) (<-chan tea.Msg, error) {
@@ -235,7 +294,13 @@ func (s *serversScreen) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 				return s, s.submitAdd(), true
 			}
 		}
-		s.adding.HandleKey(k)
+		_, changed := s.adding.HandleKey(k)
+		if changed {
+			s.addErr = ""
+			if s.adding.fields[s.adding.sel].key == "transport" {
+				s.syncTransport()
+			}
+		}
 		return s, nil, true
 	}
 	if s.split() {
@@ -386,6 +451,9 @@ func (s *serversScreen) listLines(w int, compact bool) []string {
 			if c.svc > 0 {
 				row += "  " + fit(svc, c.svc)
 			}
+			if selected {
+				row = paint(row, w, bgSeq(theme.Element))
+			}
 			lines = append(lines, s.env.mark("srv:row:"+strconv.Itoa(i), fit(row, w)))
 			continue
 		}
@@ -415,10 +483,26 @@ func (s *serversScreen) statusLine() string {
 	return ""
 }
 
+// Account for the blank line and heading preceding the first group.
+func (s *serversScreen) selectionLine() int {
+	if s.current().group != nil {
+		return s.sel + 2
+	}
+	return s.sel
+}
+
 func (s *serversScreen) View(w, h int) string {
 	st := s.env.State
 	if s.adding != nil {
-		lines := []string{section("Add a server"), ""}
+		heading := "SSH"
+		if s.adding.get("transport") == "cloud" {
+			heading = "Fleet Cloud"
+		}
+		lines := []string{spread(section("Add a server"), theme.Dim.Render(heading), w), ""}
+		if heading == "Fleet Cloud" {
+			lines = append(lines, wrapDim("Pair the server first with muster cloud connect. Use the agent name shown in Fleet Cloud.", w)...)
+			lines = append(lines, "")
+		}
 		lines = append(lines, s.adding.Lines(w, 16, true)...)
 		lines = append(lines, "")
 		if s.addErr != "" {
@@ -452,7 +536,9 @@ func (s *serversScreen) View(w, h int) string {
 	if s.split() {
 		return s.splitView(w, h)
 	}
-	lines = append(lines, s.listLines(w, false)...)
+	list := s.listLines(w, false)
+	lines = append(lines, list[0])
+	lines = append(lines, windowRows(list[1:], s.selectionLine(), h-len(lines)-3)...)
 	if mc := s.current().machine; mc != nil {
 		if d := s.env.serverStatus(*mc).Detail; d != "" {
 			lines = append(lines, "", theme.Dim.Render(trunc(mc.Name+": "+d, w)))
@@ -585,7 +671,7 @@ func (s *serversScreen) splitView(w, h int) string {
 	if s.key == "dashboard" {
 		left = append(left, spread(section("Servers"), s.statusLine(), listW-4), "")
 	}
-	left = append(left, s.sidebarLines(listW-4)...)
+	left = append(left, windowRows(s.sidebarLines(listW-4), s.selectionLine(), h-len(left)-4)...)
 	if !s.env.State.Cloud.LoggedIn && hasCloudServer(s.env.State.Fleet) {
 		left = append(left, "")
 		left = append(left, wrapDim("Sign in to Fleet Cloud: press c", listW-4)...)

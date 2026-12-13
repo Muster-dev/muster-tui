@@ -1,13 +1,13 @@
  muster  ›  Set up sample-compose                                                                                                                                          compose · docker-compose.yml
 
-                                            Found 3 services. Health checks and order are a best guess — change anything.
+                                            Review the deploy order                                                                         3 services found
 
                                                 #  Service   Kind   Health check          Credentials
                                               ✓ 1  redis     infra  tcp :6379             off
                                               ✓ 2  api       build  http :8080 /          off
                                               ✓ 3  web       image  http :3000 /          off
 
-                                            Deploys 3 services in this order. Nothing is written until you create.
+                                            Create writes hooks for 3 services. It does not deploy.
 
                                             [Create]  Customize   Cancel
 

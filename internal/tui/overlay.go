@@ -187,6 +187,7 @@ func paletteItems(env *Env, active Screen, hist *prompt.History) []paletteItem {
 		{"Pair server", "Let a server that runs muster trust this computer", "pair", "", true, false},
 		{"Ask assistant", "Ask the Muster Assistant (Fleet Cloud)", "ask", "", false, true},
 		{"Docker", "Containers, images and disk on this computer", "docker", "", false, false},
+		{"Guided demo", "Try a deploy with sample data", "demo", "", false, false},
 		{"Help", "Keys, mouse and commands", "help", "?", false, false},
 		{"Quit", "Leave muster", "quit", "ctrl+c", false, false},
 	}

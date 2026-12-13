@@ -161,6 +161,10 @@ func (o *onboarding) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		}
 	case obReview:
 		switch key {
+		case "down", "j":
+			o.row = clamp(o.row+1, 0, len(o.plan.Services)-1)
+		case "up", "k":
+			o.row = max(0, o.row-1)
 		case "left", "h", "shift+tab":
 			o.btn = (o.btn + len(obButtons) - 1) % len(obButtons)
 		case "right", "l":
@@ -362,7 +366,9 @@ func (o *onboarding) View(w, h int) string {
 	add("")
 	switch o.phase {
 	case obIntro:
-		add(wrap("There's no muster.json here yet. muster will look at this folder — compose files, Dockerfiles, Kubernetes manifests — and propose services, health checks and a deploy order. Nothing is written until you say so.", w)...)
+		add(section("Preview this folder"), "")
+		add(wrap("Scan for Compose files, Dockerfiles and Kubernetes manifests. Review the services, health checks and order before creating anything.", min(w, 72))...)
+		add("", theme.Dim.Render("Enter scans the folder. Esc returns to the dashboard."))
 	case obScanning:
 		add(theme.AccentFg.Render(o.env.Spin()) + " Scanning " + name + "…")
 	case obFailed:
@@ -378,7 +384,7 @@ func (o *onboarding) View(w, h int) string {
 		}
 		add("", theme.Dim.Render("Press enter to scan again."))
 	case obReview, obCustomize:
-		lines = append(lines, o.reviewLines(w)...)
+		lines = append(lines, o.reviewLines(w, h-1)...)
 	case obCreating:
 		add(theme.AccentFg.Render(o.env.Spin())+" Creating muster.json and hooks…", "")
 		for _, l := range tail(cleanOutput(nil, o.out), h-5) {
@@ -390,7 +396,8 @@ func (o *onboarding) View(w, h int) string {
 			n = len(o.env.State.Project.ServiceKeys())
 		}
 		add(theme.OK.Render(theme.GlyphOK+" Created muster.json")+theme.Dim.Render(fmt.Sprintf(" with %s and hooks in .muster/hooks/", plural(n, "service"))), "")
-		add("Deploy now? A dry run shows exactly what will happen first.")
+		add(wrap("Review the generated hooks before deploying. Press Enter to preview the plan without running the deploy hooks.", min(w, 72))...)
+		add("", theme.Dim.Render("From the shell  ")+code("muster deploy --dry-run"))
 	}
 	return block(lines, w, h)
 }
@@ -407,7 +414,7 @@ func (o *onboarding) Status() string {
 	return theme.Dim.Render(strings.TrimSuffix(o.plan.Stack+" · "+found, " · "))
 }
 
-func (o *onboarding) reviewLines(w int) []string {
+func (o *onboarding) reviewLines(w, h int) []string {
 	p := o.plan
 	var lines []string
 	found := strings.Join(p.Found, ", ")
@@ -421,7 +428,7 @@ func (o *onboarding) reviewLines(w int) []string {
 		return lines
 	}
 	inc := len(p.Included())
-	lines = append(lines, wrap(fmt.Sprintf("Found %s. Health checks and order are a best guess — change anything.", plural(len(p.Services), "service")), w)...)
+	lines = append(lines, spread(section("Review the deploy order"), theme.Dim.Render(plural(len(p.Services), "service")+" found"), w))
 	lines = append(lines, "")
 	nameW := 8
 	for _, s := range p.Services {
@@ -434,6 +441,7 @@ func (o *onboarding) reviewLines(w int) []string {
 		hdr += "Credentials"
 	}
 	lines = append(lines, theme.Dim.Render(hdr))
+	bodyStart := len(lines)
 	n := 0
 	for i, s := range p.Services {
 		num := theme.Dim.Render("–")
@@ -480,8 +488,9 @@ func (o *onboarding) reviewLines(w int) []string {
 		}
 		lines = append(lines, row)
 	}
+	lines = append(lines[:bodyStart], windowRows(lines[bodyStart:], o.row, max(1, h-bodyStart-5))...)
 	lines = append(lines, "")
-	for _, l := range wrap(fmt.Sprintf("Deploys %s in this order. Nothing is written until you create.", plural(inc, "service")), w) {
+	for _, l := range wrap(fmt.Sprintf("Create writes hooks for %s. It does not deploy.", plural(inc, "service")), w) {
 		lines = append(lines, theme.Dim.Render(l))
 	}
 	lines = append(lines, "")

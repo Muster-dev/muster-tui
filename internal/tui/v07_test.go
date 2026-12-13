@@ -289,9 +289,10 @@ func TestDeployRetryAfterFixGoesThroughApproval(t *testing.T) {
 	f.send(hooksMsg{hs: engine.HooksStatus{SecurityEnabled: true, Config: &engine.HookFile{Key: "_config/muster.json", Path: "muster.json", State: "changed"}}})
 	// The approval screen opens; the CLI then says nothing is pending any
 	// more, so Enter carries on with retry.
-	f.key("r").wait("continue with retry")
-	f.key("enter")
-	time.Sleep(time.Second)
+	// The header can already say "approve to continue with retry" while
+	// the fresh hook status is still loading. Wait for the actionable prompt.
+	f.key("r").wait("Press enter to continue with retry.")
+	f.key("enter").wait("Abort   Fix")
 	m, _ := f.end()
 	if dd := m.screens["deploy"].(*deployScreen); dd.runs[0].attempts != 2 {
 		t.Fatalf("attempts=%d", dd.runs[0].attempts)

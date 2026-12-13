@@ -107,6 +107,13 @@ func (m *Model) pickService(p prompt.Parsed) (string, tea.Cmd) {
 func (m *Model) run(p prompt.Parsed) tea.Cmd {
 	e := m.env
 	switch p.Cmd.Name {
+	case "demo":
+		if e.Tasks.Foreground() != nil {
+			return m.setToast(lvlInfo, "Finish the current task before starting the tour")
+		}
+		m.tour = NewDemo(e.NoMouse)
+		m.tour.w, m.tour.h = m.w, m.h
+		return nil
 	case "quit":
 		if t := e.Tasks.Foreground(); t != nil {
 			m.overlay = newConfirm(e, confirmMsg{title: "Quit while “" + t.Label + "” is running?", body: []string{"It will be cancelled."}, yes: "Quit", onYes: func() tea.Msg { e.Tasks.CancelAll(); return tea.QuitMsg{} }})

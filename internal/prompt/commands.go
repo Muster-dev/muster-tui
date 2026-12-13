@@ -63,6 +63,7 @@ var Commands = []Command{
 	{Name: "cloud login", Usage: "cloud login", Summary: "Sign in to Fleet Cloud (opens your browser)", Group: "Servers"},
 	{Name: "cloud logout", Usage: "cloud logout", Summary: "Sign out of Fleet Cloud", Group: "Servers"},
 	{Name: "cloud status", Usage: "cloud status", Summary: "Fleet Cloud account and relay", Group: "Servers"},
+	{Name: "demo", Aliases: []string{"tour"}, Usage: "demo", Summary: "Explore a deploy using sample data", Group: "Project"},
 	{Name: "setup", Aliases: []string{"init", "scan"}, Usage: "setup", Summary: "Scan this folder and create muster.json", Group: "Project"},
 	{Name: "settings", Aliases: []string{"config", "prefs"}, Args: ArgService, Usage: "settings [service]", Summary: "Edit project and global settings", Group: "Project", Keys: ","},
 	{Name: "env", Aliases: []string{"environment", "secrets"}, Args: ArgText, Usage: "env [environment]", Summary: "Config and secrets per environment (values masked)", Group: "Project"},

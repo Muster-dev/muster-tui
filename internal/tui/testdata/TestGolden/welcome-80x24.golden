@@ -3,22 +3,22 @@
 
 
 
-                                  m u s t e r
+      m u s t e r
+      Deploy your project and check each service.
 
-                  Deploy anything, anywhere — from one place.
+      t   Try a sample deploy      guided tour with sample data
+      s   Set up this folder       review services before writing
+      a   Add a server             use SSH or Fleet Cloud
+      c   Sign in to Fleet Cloud   pair a computer or server
+      D   Docker                   see local containers and images
 
-
-      s       Set up this folder      scan it and create muster.json
-      a       Add a server            deploy to it over SSH or Fleet Cloud
-      c       Sign in to Fleet Cloud  reach servers through the relay
-      D       Docker                  containers, images and disk here
-      ctrl+k  Commands                everything else, by name
-
-
+      Open source  getmuster.dev/contribute
 
 
 
 
 
 
- ⎇ main       s set up this folder · a add server · D docker    ctrl+k commands
+
+
+ ⎇ main             s setup · t tour · a add server · q quit    ctrl+k commands

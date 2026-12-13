@@ -1,17 +1,17 @@
  muster                                                                                         2 healthy · 1 unhealthy
-    Services                                                                                        checked just now
 
-        Service  Health        Last deploy           Version
-    ▸ ● redis    healthy       deployed 21h ago      —
-      ● api      healthy       deployed 20m ago      4f2a9c1
-      ✕ web      unhealthy     failed 47m ago        9d1c2aa
-      ○ worker   check off     never deployed        —
 
-    Recent activity
-     13:40   api      Commands                                                                 esc
-     13:12   web
-     11:02   web       › ▏Search actions, servers and services…
-     Nov 25  redis
+
+
+
+
+
+
+
+                      Commands                                                                 esc
+
+                       › ▏Search actions, servers and services…
+
                       Actions
                       ▸ Deploy                          Deploy every service in this pro…
                         Dry run                         Show the deploy plan without cha…
@@ -36,5 +36,5 @@
 
 
 
-    ✕ web is unhealthy · logs web · rollback web
+
  acme-store  ⎇ main                                                                             ? help  ctrl+k commands

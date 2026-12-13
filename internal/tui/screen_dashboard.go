@@ -15,14 +15,19 @@ import (
 // activity and a short servers section; with no muster.json it is the
 // servers home (or a welcome when there are no servers either).
 type dashboard struct {
-	env      *Env
-	projects []registry.Project // registered projects, shown when there's no project here
-	srv      *serversScreen     // the servers list (home without a project)
-	sel      int                // selected row: services, then servers
+	env       *Env
+	projects  []registry.Project // registered projects, shown when there's no project here
+	srv       *serversScreen     // the servers list (home without a project)
+	sel       int                // selected row: services, then servers
+	filter    lineInput
+	filtering bool
 }
 
 func newDashboard(env *Env) *dashboard {
-	d := &dashboard{env: env, srv: newServers(env)}
+	d := &dashboard{env: env, srv: newServers(env), filter: newLineInput()}
+	d.filter.Prompt = "Filter  "
+	d.filter.Placeholder = "Service or server name"
+	d.filter.CharLimit = 100
 	d.srv.key = "dashboard"
 	if env.Project == nil {
 		if pf, err := registry.Load(); err == nil {
@@ -45,10 +50,12 @@ func (d *dashboard) serversHome() bool {
 
 // Wide: the servers home goes master-detail on wide terminals.
 func (d *dashboard) Wide() bool {
-	return d.env.State.Project == nil && d.serversHome() && d.srv.Wide()
+	return d.env.State.Project != nil || (d.serversHome() && d.srv.Wide())
 }
 
-func (d *dashboard) Capturing() bool { return d.env.State.Project == nil && d.srv.Capturing() }
+func (d *dashboard) Capturing() bool {
+	return d.filtering || (d.env.State.Project == nil && d.srv.Capturing())
+}
 
 func (d *dashboard) Update(msg tea.Msg) (Screen, tea.Cmd) {
 	_, cmd := d.srv.Update(msg)
@@ -66,6 +73,15 @@ func (d *dashboard) rows() []dashRow {
 	}
 	for _, mc := range st.Fleet.Machines {
 		out = append(out, dashRow{"server", mc.Name})
+	}
+	if q := strings.ToLower(strings.TrimSpace(d.filter.Value())); q != "" {
+		matches := out[:0]
+		for _, r := range out {
+			if strings.Contains(strings.ToLower(r.id), q) {
+				matches = append(matches, r)
+			}
+		}
+		return matches
 	}
 	return out
 }
@@ -85,6 +101,8 @@ func (d *dashboard) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 			return d, cmd, ok
 		}
 		switch k.String() {
+		case "t":
+			return d, runLine("demo"), true
 		case "s", "enter":
 			return d, runLine("setup"), true
 		case "a":
@@ -98,11 +116,53 @@ func (d *dashboard) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 		return d, nil, false
 	}
 	rows := d.rows()
+	d.sel = clamp(d.sel, 0, max(0, len(rows)-1))
+	if d.filtering {
+		switch k.String() {
+		case "esc":
+			d.filter.SetValue("")
+			d.filter.Blur()
+			d.sel, d.filtering = 0, false
+		case "up":
+			d.sel = max(0, d.sel-1)
+		case "down":
+			d.sel = min(max(0, len(rows)-1), d.sel+1)
+		case "enter":
+			d.filter.Blur()
+			d.filtering = false
+		default:
+			d.filter, _ = d.filter.Update(k)
+			d.sel = 0
+		}
+		return d, nil, true
+	}
 	var cur dashRow
 	if d.sel < len(rows) {
 		cur = rows[d.sel]
 	}
 	switch k.String() {
+	case "f":
+		d.filtering = true
+		d.filter.Focus()
+		d.filter.CursorEnd()
+	case "esc":
+		if d.filter.Value() == "" {
+			return d, nil, false
+		}
+		d.filter.SetValue("")
+		d.sel = 0
+	case "home", "g":
+		d.sel = 0
+	case "end", "G":
+		d.sel = max(len(rows)-1, 0)
+	case "v":
+		if cur.kind == "service" {
+			return d, runLine("dry-run " + cur.id), true
+		}
+	case "H":
+		if cur.kind == "service" {
+			return d, runLine("history " + cur.id), true
+		}
 	case "j", "down":
 		d.sel = clamp(d.sel+1, 0, len(rows)-1)
 	case "k", "up":
@@ -114,6 +174,14 @@ func (d *dashboard) HandleKey(k tea.KeyMsg) (Screen, tea.Cmd, bool) {
 	case "d":
 		if cur.kind == "server" {
 			return d, serverAction(d.env, "deploy", cur.id), true
+		}
+		if cur.kind != "service" {
+			return d, nil, true
+		}
+		// The ordinary project picker can contain hidden services. Show the
+		// selected service first while the list is filtered.
+		if d.filter.Value() != "" {
+			return d, d.openRow(cur), true
 		}
 		return d, runLine("deploy"), true
 	case "L":
@@ -142,12 +210,17 @@ func (d *dashboard) Click(id string, double bool) (Screen, tea.Cmd, bool) {
 		_, cmd, ok := d.srv.Click(id, double)
 		return d, cmd, ok
 	}
+	if arg, ok := zoneArg(id, "dash:history:"); ok {
+		return d, runLine("history " + arg), true
+	}
 	if arg, ok := zoneArg(id, "dash:rollout:"); ok {
 		return d, runLine("rollout " + arg), true
 	}
 	if arg, ok := zoneArg(id, "dash:row:"); ok {
 		for i, r := range d.rows() {
 			if r.kind+":"+r.id == arg {
+				d.filtering = false
+				d.filter.Blur()
 				if i == d.sel || double {
 					d.sel = i
 					return d, d.openRow(r), true
@@ -161,22 +234,35 @@ func (d *dashboard) Click(id string, double bool) (Screen, tea.Cmd, bool) {
 }
 
 func (d *dashboard) Footer() []KeyHelp {
-	st := d.env.State
-	if st.Project == nil {
+	if d.env.State.Project == nil {
 		if d.serversHome() || d.srv.adding != nil {
 			return d.srv.Footer()
 		}
-		return []KeyHelp{{"s", "set up this folder"}, {"a", "add server"}, {"D", "docker"}}
+		return []KeyHelp{{"s", "setup"}, {"t", "tour"}, {"a", "add server"}, {"q", "quit"}}
 	}
-	out := []KeyHelp{{"enter", "open"}, {"d", "deploy"}}
+	if d.filtering {
+		return []KeyHelp{{"enter", "keep filter"}, {"esc", "clear"}}
+	}
+	if d.filter.Value() != "" {
+		return []KeyHelp{{"enter", "open"}, {"f", "edit filter"}, {"esc", "clear"}}
+	}
+	out := []KeyHelp{{"enter", "open"}, {"f", "filter"}}
 	rows := d.rows()
 	if d.sel < len(rows) && rows[d.sel].kind == "service" {
-		out = append(out, KeyHelp{"L", "logs"})
+		out = append(out, KeyHelp{"v", "preview"}, KeyHelp{"d", "deploy"}, KeyHelp{"L", "logs"})
+	} else if len(rows) > 0 {
+		out = append(out, KeyHelp{"d", "deploy"})
 	}
-	if len(st.Rollouts()) > 0 {
-		out = append(out, KeyHelp{"o", "rollouts"})
-	} else if st.Caps.EnvFlags {
-		out = append(out, KeyHelp{"e", "env"})
+	if d.env.MainW < 88 {
+		// Keep the command palette discoverable on an 80-column terminal.
+		return out[:min(len(out), 4)]
+	}
+	if d.env.MainW >= 108 {
+		if len(d.env.State.Rollouts()) > 0 {
+			out = append(out, KeyHelp{"o", "rollouts"})
+		} else if d.env.State.Caps.EnvFlags {
+			out = append(out, KeyHelp{"e", "env"})
+		}
 	}
 	return append(out, KeyHelp{"r", "refresh"})
 }
@@ -186,197 +272,50 @@ func (d *dashboard) Keys() []KeyHelp {
 		if d.serversHome() {
 			return d.srv.Keys()
 		}
-		return []KeyHelp{{"s", "set up this folder"}, {"a", "add a server"}, {"c", "sign in to Fleet Cloud"}, {"D", "Docker on this computer"}}
+		return []KeyHelp{{"t", "try an offline demo"}, {"s", "set up this folder"}, {"a", "add a server"}, {"c", "sign in to Fleet Cloud"}, {"D", "Docker on this computer"}}
 	}
-	return []KeyHelp{{"↑ ↓ / j k", "select a service or server"}, {"enter", "open it"}, {"d", "deploy (servers ask first)"}, {"L", "logs of the selected service"}, {"r", "check health now"}, {"o", "rollouts and versions"}, {"e", "env & flags"}, {"D", "Docker"}}
+	return []KeyHelp{{"↑ ↓ / j k", "select a service or server"}, {"enter", "open it"}, {"f", "filter services and servers by name"}, {"g / G", "first or last result"}, {"v", "preview the selected service"}, {"H", "history for the selected service"}, {"d", "deploy (opens details while filtered)"}, {"L", "logs of the selected service"}, {"r", "check health now"}, {"o", "rollouts and versions"}, {"e", "env & flags"}, {"D", "Docker"}}
 }
 
-// welcome is the launcher shown with no project and no servers: the
-// wordmark, a tagline and the few things worth doing first, centred.
+// welcome offers a read-only path even before the CLI is installed.
 func (d *dashboard) welcome(w, h int) string {
 	type opt struct{ id, key, label, desc string }
 	opts := []opt{
-		{"setup", "s", "Set up this folder", "scan it and create muster.json"},
-		{"fleet add", "a", "Add a server", "deploy to it over SSH or Fleet Cloud"},
+		{"demo", "t", "Try a sample deploy", "guided tour with sample data"},
+		{"setup", "s", "Set up this folder", "review services before writing"},
+		{"fleet add", "a", "Add a server", "use SSH or Fleet Cloud"},
 	}
 	if !d.env.State.Cloud.LoggedIn {
-		opts = append(opts, opt{"cloud login", "c", "Sign in to Fleet Cloud", "reach servers through the relay"})
+		opts = append(opts, opt{"cloud login", "c", "Sign in to Fleet Cloud", "pair a computer or server"})
 	}
-	opts = append(opts, opt{"docker", "D", "Docker", "containers, images and disk here"})
-	keyW, labelW := 8, 24
-	colW := min(w, keyW+labelW+36)
-	var lines []string
-	lines = append(lines, centerIn(theme.Brand.Render("m u s t e r"), colW), "")
-	lines = append(lines, centerIn(theme.Dim.Render("Deploy anything, anywhere — from one place."), colW), "", "")
+	opts = append(opts, opt{"docker", "D", "Docker", "see local containers and images"})
+	cw := min(w, 72)
+	lines := []string{theme.Brand.Render("m u s t e r"), theme.Dim.Render("Deploy your project and check each service."), ""}
 	for _, o := range opts {
-		row := fit(theme.Key.Render(o.key), keyW) + fit(theme.Base.Render(o.label), labelW) + theme.Dim.Render(o.desc)
-		lines = append(lines, d.env.mark("home:"+o.id, trunc(row, colW)))
-	}
-	lines = append(lines, d.env.mark("key:ctrl+k", fit(theme.Key.Render("ctrl+k"), keyW)+fit(theme.Base.Render("Commands"), labelW)+theme.Dim.Render("everything else, by name")))
-	if len(d.projects) > 0 {
-		lines = append(lines, "", "", theme.Dim.Render("Your projects"))
-		for i, p := range d.projects {
-			if i == 4 {
-				lines = append(lines, theme.Dim.Render(fmt.Sprintf("… %d more · muster projects", len(d.projects)-4)))
-				break
-			}
-			lines = append(lines, fit(p.Name, keyW+labelW-8)+"        "+theme.Dim.Render(trunc(p.Path, colW-keyW-labelW)))
+		line := fit(theme.Key.Render(o.key), 4) + fit(theme.Title.Render(o.label), 25)
+		if cw >= 64 {
+			line += theme.Dim.Render(o.desc)
 		}
-		lines = append(lines, theme.Dim.Render("Open one with ")+code("muster-tui -C <path>"))
+		lines = append(lines, d.env.mark("home:"+o.id, fit(line, cw-4)))
 	}
-	top := max((h-len(lines))*2/5, 0)
-	out := make([]string, 0, h)
-	for i := 0; i < top; i++ {
-		out = append(out, "")
+	if len(d.projects) > 0 && h >= 18 {
+		lines = append(lines, "", section("Recent projects"))
+		n := min(len(d.projects), 4, h-len(lines)-4)
+		for _, p := range d.projects[:max(n, 0)] {
+			lines = append(lines, fit(p.Name, 22)+theme.Dim.Render(midTrunc(p.Path, cw-26)))
+		}
+		lines = append(lines, theme.Dim.Render("Open with ")+code("muster-tui -C <path>"))
 	}
-	return block(append(out, column(lines, colW, w)...), w, h)
+	if len(lines)+4 <= h {
+		lines = append(lines, "", theme.Dim.Render("Open source  ")+code("getmuster.dev/contribute"))
+	}
+	box := panel(lines, cw, 2, 1)
+	out := make([]string, max((h-len(box))/3, 0))
+	return block(append(out, column(box, cw, w)...), w, h)
 }
 
 // centerIn centres s in a w-cell line (padding both sides).
 func centerIn(s string, w int) string { return fit(center(s, w), w) }
-
-func (d *dashboard) View(w, h int) string {
-	st := d.env.State
-	now := d.env.Now()
-	if st.Project == nil {
-		if d.serversHome() || d.srv.adding != nil {
-			return d.srv.View(w, h)
-		}
-		return d.welcome(w, h)
-	}
-	var lines []string
-	add := func(s ...string) { lines = append(lines, s...) }
-
-	right := ""
-	switch {
-	case st.AuthErr != nil:
-		right = theme.Warning.Render("health unavailable")
-	case !st.StatusAt.IsZero():
-		right = theme.Dim.Render("checked " + ago(st.StatusAt, now))
-	case !st.StatusLoaded && d.env.Engine != nil:
-		right = theme.AccentFg.Render(d.env.Spin()) + theme.Dim.Render(" checking")
-	}
-	add(spread(section("Services"), right, w), "")
-
-	keys := st.ServiceKeys()
-	rows := d.rows()
-	d.sel = clamp(d.sel, 0, max(len(rows)-1, 0))
-	nameW := 7
-	for _, k := range keys {
-		nameW = max(nameW, width(k))
-	}
-	nameW = min(nameW, 16)
-	showVersion := w >= 70
-	header := "    " + fit("Service", nameW) + "  " + fit("Health", 12) + "  " + fit("Last deploy", 20)
-	if showVersion {
-		header += "  Version"
-	}
-	add(theme.Dim.Render(header))
-	for i, k := range keys {
-		ss := st.Svc(k)
-		glyph := healthGlyph(ss.Shown())
-		health := healthWord(ss.Shown())
-		if ss.Deploying {
-			glyph = theme.AccentFg.Render(d.env.Spin())
-			health = theme.AccentFg.Render("deploying")
-		} else if ss.LockedBy != nil {
-			glyph = theme.Warning.Render(theme.GlyphWarn)
-			health = theme.Warning.Render("deploying")
-		}
-		last := theme.Dim.Render("never deployed")
-		version := theme.Dim.Render("—")
-		if ev := ss.LastDeploy; ev != nil {
-			when := ago(ev.Time(), now)
-			verb := ev.Action
-			if verb == "deploy" {
-				verb = "deployed"
-			} else if verb == "rollback" {
-				verb = "rolled back"
-			}
-			if ev.OK() {
-				last = verb + theme.Dim.Render(" "+when)
-			} else {
-				last = theme.Err.Render("failed") + theme.Dim.Render(" "+when)
-			}
-		}
-		if v := ss.Running(); v != "" {
-			version = midTrunc(v, 22)
-		}
-		if ro := ss.Rollout; ro.InProgress() {
-			if c := ro.Candidate(); c != nil && c.Version != "" {
-				version += theme.Dim.Render(" → ") + theme.AccentFg.Render(midTrunc(c.Version, 18)) + theme.Dim.Render(" "+pct(candidateShare(ro)))
-			}
-		}
-		cur := " "
-		if i == d.sel {
-			cur = theme.AccentFg.Render(theme.GlyphCursor)
-		}
-		row := cur + " " + glyph + " " + fit(k, nameW) + "  " + fit(health, 12) + "  " + fit(last, 20)
-		if showVersion {
-			row += "  " + version
-		}
-		add(d.env.mark("dash:row:service:"+k, fit(row, w)))
-	}
-
-	// Rollouts in progress: one line each (the service screen has the card).
-	if active := st.Rollouts(); len(active) > 0 {
-		add("", spread(section("Rollouts"), theme.Dim.Render(plural(len(active), "rollout")+" in progress"), w))
-		for _, k := range active {
-			ss := st.Svc(k)
-			line := compactRollout(k, ss.Rollout, ss.RolloutAt, now, d.env.Spin(), nameW, w-4)
-			add(d.env.mark("dash:rollout:"+k, "    "+line))
-		}
-	}
-
-	// Servers: a short section; Enter opens one.
-	if machines := st.Fleet.Machines; len(machines) > 0 {
-		add("", spread(section("Servers"), d.srv.statusLine(), w))
-		var names []string
-		for _, mc := range machines {
-			names = append(names, mc.Name)
-		}
-		c := serverCols(w-2, names)
-		for i, mc := range machines {
-			ss := d.env.serverStatus(mc)
-			cur := " "
-			if len(keys)+i == d.sel {
-				cur = theme.AccentFg.Render(theme.GlyphCursor)
-			}
-			row := cur + "   " + fit(mc.Name, c.name) + "  " + fit(ss.Glyph+" "+ss.Word, c.status) + "  " + fit(theme.Dim.Render(connection(mc)), c.conn)
-			if c.svc > 0 && ss.Services != "" {
-				row += "  " + ss.Services
-			}
-			add(d.env.mark("dash:row:server:"+mc.Name, fit(row, w)))
-		}
-	}
-
-	// Recent activity
-	if len(st.History) > 0 && len(lines) < h-4 {
-		add("", section("Recent activity"))
-		evs := st.History
-		n := min(len(evs), max(min(5, h-len(lines)-3), 1))
-		for i := len(evs) - 1; i >= len(evs)-n; i-- {
-			add(" " + activityLine(evs[i], now, w-1))
-		}
-	}
-
-	// Warnings
-	warns := d.warnings()
-	if len(warns) > 0 && len(lines) < h-2 {
-		add("", section("Needs attention"))
-		for _, wl := range warns {
-			add(theme.Warning.Render(theme.GlyphWarn) + " " + trunc(wl, w-2))
-		}
-	}
-	// The next useful thing, at the bottom (unless Needs attention says it).
-	if len(warns) == 0 && len(lines) < h-1 {
-		for len(lines) < h-1 {
-			add("")
-		}
-		add(trunc(stateHint(d.env), w))
-	}
-	return block(lines, w, h)
-}
 
 func (d *dashboard) warnings() []string {
 	st := d.env.State

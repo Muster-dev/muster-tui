@@ -1,28 +1,21 @@
 # muster-tui
 
-The interactive terminal UI for [muster](https://github.com/Muster-dev/muster).
-Type `muster` in a project (or anywhere, to manage your servers) and this is
-what you get: a calm full-screen app with one header line, the screen you're
-on, and a footer of clickable hints. `ctrl+k` opens a command palette for
-everything else.
+Check services and servers from your terminal. Filter by name, preview a deploy,
+follow logs and see why a service failed. The [muster CLI](https://github.com/Muster-dev/muster)
+runs the actual commands. The TUI supports keyboard and mouse input.
 
-```
- muster  ⎇ site-refresh                                                  ● Fleet Cloud
- Servers                                                               checked just now
+[Contribute](CONTRIBUTING.md) · [Issues](https://github.com/Muster-dev/muster-tui/issues) · [Release notes](CHANGELOG.md)
 
-   Server      Status           Connection                         Services
- ▸ 10-0-2-100  ! Needs pairing  SSH · muster@10.0.2.100            press p
-   byricky     ● Online         Fleet Cloud                        1/1 healthy
-   muster      ● Online         SSH · muster@10.0.2.100            —
+## Try it offline
 
- 10-0-2-100: This computer isn't paired with it yet — press p to pair
-
- enter open · d deploy · p pair · a add server · r refresh      ctrl+k commands
+```bash
+muster-tui --demo
 ```
 
-The bash `muster` CLI stays the engine and the headless interface. muster-tui
-never deploys anything itself: it runs `muster <cmd> --json`, `docker` and
-`ssh` as child processes and shows what they report.
+No project or server required. Use Enter to step through a sample deployment,
+the left arrow to go back, `r` to start over and `q` to exit. From a source
+checkout, run `go run . --demo`. In the app, open the command palette with
+Ctrl+K and type `demo`.
 
 ## Install
 
@@ -40,8 +33,8 @@ cd muster-tui
 go build -o muster-tui .
 ```
 
-Requires [muster](https://github.com/Muster-dev/muster) on your `PATH` (and
-Docker for the Docker screen). Go 1.25+ to build.
+Live project and fleet operations require [muster](https://github.com/Muster-dev/muster) on your `PATH` (and
+Docker for the Docker screen). Use Go 1.25.5 or newer to build.
 
 muster 0.7.0 or newer is recommended. With an older CLI, muster-tui still
 works, but `explain`, `ask`, `restart` via the CLI, in-app hook approval and
@@ -100,7 +93,8 @@ ctrl+k, it works too. In Ghostty that's `keybind = cmd+k=text:\x0b`.
 | `fleet deploy\|status\|test\|rollback [target]` | Fleet operations |
 | `fleet add prod-1 deploy@10.0.0.5` | Add a server |
 | `cloud login\|logout\|status` | Fleet Cloud |
-| `setup` | Scan this folder and create muster.json |
+| `setup` | Review the services found in this folder before creating muster.json |
+| `demo` | Open the interactive sample tour |
 | `settings [api]` | Edit global and project settings |
 | `approve` | Review and approve changed hooks |
 | `edit api [hook]` | Open a hook in `$EDITOR` |
@@ -124,6 +118,7 @@ Filler words are fine (`logs for api`), so are unique prefixes (`dep api`).
 
 Screen keys (also in `?`):
 
+* **Project dashboard** — `f` filter, `Enter` keep filter, `Esc` clear, `g` / `G` first / last result, `v` preview service, `H` history, `L` logs. With a filter active, `d` on a service opens its details for review.
 * **Deploy failure** — `r` retry · `b` rollback · `s` skip · `a` abort · `f` fix · `e` explain with AI, `←` `→` + Enter
 * **Logs** — `/` search, `n`/`N`, `e`/`E` jump to errors, `L` level filter, `w` wrap, `y` copy, `End` follow
 * **Docker** — `1`-`4` tabs, `l` logs, `r` restart, `s` stop/start, `x` shell, `d` remove, `p` pull, `P` prune
@@ -150,15 +145,15 @@ Shift to select, or turn the mouse off with `--no-mouse`,
 * **Servers home** — in a folder without `muster.json`: every server with a
   live status (checked on open and every 30s), how it connects and how many
   services are healthy. With no servers either, a welcome offers Set up this
-  folder, Add a server and Docker.
+  folder, Add a server and Docker. Press `t` on the welcome screen for the guided tour.
 * **Server** — one server: connection, how it runs (muster on the server, or
   hooks sent over SSH), its services, and big actions. Logs and Restart are
   shown disabled until muster has fleet commands for them.
 * **Onboarding** — `setup` in a folder without `muster.json`: scan, review detected
   services with health checks and deploy order, customise, create, then
-  "Deploy now? (dry run first)".
+  press Enter for a dry run.
 * **Dashboard** — health per service, last deploy, a short Servers section,
-  recent activity, things that need attention (doctor, Docker, changed hooks).
+  recent activity and changes that need attention. A wide window adds details for the selected service or server.
 * **Deploy** — step list with timings and streamed output; on failure the
   likely cause and what to try, and Retry / Rollback / Skip / Abort, plus
   Fix when muster has a safe one and Explain with AI when you're signed in
@@ -225,6 +220,8 @@ finds that file empty, it restores the empty structure and pairs again.
 | `VISUAL` / `EDITOR` | Editor for `edit` and Settings → `e` |
 
 ## Development
+
+Start with the [contribution guide](CONTRIBUTING.md) for focused tests and snapshot review.
 
 ```bash
 go vet ./...

@@ -1,21 +1,19 @@
  muster                                                                                                                                                                         2 healthy · 1 unhealthy
-                                            Services                                                                                        checked just now
 
-                                                Service  Health        Last deploy           Version
-                                            ▸ ● redis    healthy       deployed 21h ago      —
-                                              ● api      healthy       deployed 20m ago      4f2a9c1
-                                              ✕ web      unhealthy     failed 47m ago        9d1c2aa
-                                              ○ worker   check off     never deployed        —
-
-                                            Recent activity
-                                             13:40   api        deploy    ✓ ok        4f2a9c1
-                                             13:12   web        deploy    ✕ failed    4f2a9c1
-                                             11:02   web        deploy    ✓ ok        9d1c2aa
-                                             Nov 25  redis      deploy    ✓ ok
-
-
-
-
+                     Services                                                                                checked just now
+                         Service  Health        Last deploy           Version                                                      redis                                  healthy
+                     ▸ ● redis    healthy       deployed 21h ago      —
+                       ● api      healthy       deployed 20m ago      4f2a9c1                                                      Check       tcp :6379
+                       ✕ web      unhealthy     failed 47m ago        9d1c2aa                                                      Version     —
+                       ○ worker   check off     never deployed        —                                                            Target      Local
+                                                                                                                                   Last deploy 21h ago
+                     Recent activity
+                       13:40   api        deploy    ✓ ok        4f2a9c1                                                            Selected service
+                       13:12   web        deploy    ✕ failed    4f2a9c1                                                            enter   Open details
+                       11:02   web        deploy    ✓ ok        9d1c2aa                                                            v       Preview deploy
+                       Nov 25  redis      deploy    ✓ ok                                                                           L       Read logs
+                                                                                                                                   H       View history
+                     ✕ web is unhealthy · logs web · rollback web
 
 
 
@@ -51,5 +49,7 @@
 
 
 
-                                            ✕ web is unhealthy · logs web · rollback web
- acme-store  ⎇ main                                                                                                               enter open · d deploy · L logs · r refresh    ? help  ctrl+k commands
+
+
+
+ acme-store  ⎇ main                                                                                        enter open · f filter · v preview · d deploy · L logs · r refresh    ? help  ctrl+k commands

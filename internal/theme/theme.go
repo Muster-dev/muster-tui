@@ -20,11 +20,11 @@ import (
 var Static bool
 
 var (
-	Accent = lipgloss.AdaptiveColor{Light: "#9A7400", Dark: "#E8B931"}
+	Accent = lipgloss.AdaptiveColor{Light: "#805e00", Dark: "#E8B931"}
 	Text   = lipgloss.AdaptiveColor{Light: "#1F1F1F", Dark: "#E6E6E6"}
-	Muted  = lipgloss.AdaptiveColor{Light: "#6B6B6B", Dark: "#8A8A8A"}
+	Muted  = lipgloss.AdaptiveColor{Light: "#595d59", Dark: "#a4a7a3"}
 	Faint  = lipgloss.AdaptiveColor{Light: "#A8A8A8", Dark: "#4A4A4A"}
-	Good   = lipgloss.AdaptiveColor{Light: "#1E7D32", Dark: "#7BC67E"}
+	Good   = lipgloss.AdaptiveColor{Light: "#156935", Dark: "#7BC67E"}
 	Bad    = lipgloss.AdaptiveColor{Light: "#C62828", Dark: "#EF6B6B"}
 	Warn   = lipgloss.AdaptiveColor{Light: "#A15C00", Dark: "#F0A84A"}
 	SelBg  = lipgloss.AdaptiveColor{Light: "#F3E7C0", Dark: "#3A3222"}
@@ -33,7 +33,7 @@ var (
 	Surface = lipgloss.AdaptiveColor{Light: "#F2F0EB", Dark: "#232220"}
 	// Element sits on a surface (a selected row's band, an input).
 	Element = lipgloss.AdaptiveColor{Light: "#E6E2D8", Dark: "#302E2A"}
-	AddLine = lipgloss.AdaptiveColor{Light: "#1E7D32", Dark: "#7BC67E"}
+	AddLine = lipgloss.AdaptiveColor{Light: "#156935", Dark: "#7BC67E"}
 	DelLine = lipgloss.AdaptiveColor{Light: "#C62828", Dark: "#EF6B6B"}
 )
 

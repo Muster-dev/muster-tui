@@ -17,30 +17,31 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "1.0.0-dev"
+var version = "1.3.0"
 
 const usage = `muster-tui — the interactive UI for muster
 
 Usage:
   muster-tui [flags]          open the TUI for the project in this folder
+  muster-tui --demo           explore a sample project without connecting
   muster <command> [--json]   headless use goes through the muster CLI
 
 Flags:
+      --demo            try a guided deploy with sample data, fully offline
   -C, --dir <path>     run as if started in <path>
       --no-mouse       leave the mouse to the terminal (native text selection)
       --set-token <t>  save a MUSTER_TOKEN for the CLI's --json commands
   -v, --version        print the version
   -h, --help           show this help
 
-Inside the TUI press ctrl+k (or / or :) for every action and to type commands
-(deploy, logs api, docker), ? for keys. Click rows and hints with the mouse;
-turn it off with --no-mouse, MUSTER_TUI_MOUSE=off or "tui_mouse": "off" in
-~/.muster/settings.json.
+Press ctrl+k for commands, ? for keys, or click rows and hints.
+Disable mouse input with --no-mouse, MUSTER_TUI_MOUSE=off or "tui_mouse": "off"
+in ~/.muster/settings.json. Contribute at https://getmuster.dev/contribute
 `
 
 func main() {
 	dir := ""
-	noMouse := false
+	noMouse, demo := false, false
 	args := os.Args[1:]
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -51,7 +52,7 @@ func main() {
 			fmt.Print(usage)
 			return
 		case "--set-token":
-			if i+1 >= len(args) || args[i+1] == "" {
+			if len(args) != 2 || i != 0 || args[i+1] == "" {
 				fmt.Fprintln(os.Stderr, "usage: muster-tui --set-token <token>")
 				os.Exit(2)
 			}
@@ -61,6 +62,8 @@ func main() {
 			}
 			fmt.Println("Token saved.")
 			return
+		case "--demo":
+			demo = true
 		case "--no-mouse":
 			noMouse = true
 		case "-C", "--dir":
@@ -75,7 +78,15 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if err := run(dir, noMouse || mouseOff()); err != nil {
+	noMouse = noMouse || mouseOff()
+	var err error
+	if demo {
+		theme.Init()
+		err = start(tui.NewDemo(noMouse), noMouse)
+	} else {
+		err = run(dir, noMouse)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "muster-tui: %v\n", err)
 		os.Exit(1)
 	}
@@ -137,7 +148,10 @@ func run(dir string, noMouse bool) error {
 		deps.Docker = d
 	}
 
-	m := tui.New(deps)
+	return start(tui.New(deps), noMouse)
+}
+
+func start(m tea.Model, noMouse bool) error {
 	opts := []tea.ProgramOption{tea.WithAltScreen()}
 	if !noMouse {
 		opts = append(opts, tea.WithMouseCellMotion())

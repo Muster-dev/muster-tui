@@ -25,6 +25,7 @@ type Model struct {
 	stack   []string
 	hist    *prompt.History
 	overlay overlay
+	tour    *Demo
 	ovRect  *rect // where the overlay box was drawn (for clicks outside it)
 	click   *lastClick
 	w, h    int
@@ -144,6 +145,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
+	if m.tour != nil {
+		switch msg.(type) {
+		case tea.WindowSizeMsg:
+			m.tour.input(msg)
+		case tea.MouseMsg, tea.KeyMsg:
+			if m.tour.input(msg) {
+				m.tour = nil
+			}
+			return nil
+		}
+	}
 	now := m.env.Now()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
